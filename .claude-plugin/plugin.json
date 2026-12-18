@@ -1,0 +1,27 @@
+{
+  "name": "linearbits",
+  "version": "1.0.0",
+  "description": "Connect Claude Code to your LinearBits learning progress, coding problems, study plans, workspace canvases, ERP workspaces, and Jobs pipeline via OAuth 2.1 Streamable HTTP.",
+  "author": {
+    "name": "LinearBits",
+    "url": "https://linearbits.com"
+  },
+  "homepage": "https://linearbits.com/mcp",
+  "repository": "https://github.com/LinearBits/linear-mcp",
+  "license": "MIT",
+  "keywords": [
+    "linearbits",
+    "learning",
+    "coding-interviews",
+    "study-plans",
+    "jobs",
+    "erp",
+    "mcp"
+  ],
+  "mcpServers": {
+    "linearbits": {
+      "type": "http",
+      "url": "https://linearbits.com/api/mcp"
+    }
+  }
+}

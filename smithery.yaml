@@ -1,0 +1,25 @@
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      linearbitsMcpToken:
+        type: string
+        title: Personal Access Token (optional)
+        description: Optional scoped LinearBits PAT (lb_pat_...). Omit when using remote OAuth 2.1 at https://linearbits.com/api/mcp.
+      linearbitsMcpUrl:
+        type: string
+        title: LinearBits MCP Endpoint
+        default: https://linearbits.com/api/mcp
+        description: Streamable HTTP endpoint for LinearBits MCP.
+  commandFunction: |-
+    (config) => ({
+      command: "npx",
+      args: ["-y", "@linearbits/mcp"],
+      env: {
+        ...(config.linearbitsMcpToken ? { LINEARBITS_MCP_TOKEN: config.linearbitsMcpToken } : {}),
+        ...(config.linearbitsMcpUrl ? { LINEARBITS_MCP_URL: config.linearbitsMcpUrl } : {})
+      }
+    })
+  exampleConfig:
+    linearbitsMcpUrl: https://linearbits.com/api/mcp

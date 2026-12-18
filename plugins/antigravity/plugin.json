@@ -1,0 +1,21 @@
+{
+  "name": "linearbits",
+  "displayName": "LinearBits",
+  "version": "1.0.0",
+  "description": "Connect to your LinearBits learning progress, coding problems, study plans, workspace canvases, ERP workspaces, and Jobs pipeline via MCP.",
+  "author": {
+    "name": "LinearBits",
+    "url": "https://linearbits.com"
+  },
+  "homepage": "https://linearbits.com/mcp",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LinearBits/linear-mcp"
+  },
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Review my LinearBits course progress and suggest a 25-minute study session",
+    "Build a 7-day interview study plan from my weak skills and ask before saving",
+    "Summarize my LinearBits Jobs application pipeline and highest-priority follow-ups"
+  ]
+}

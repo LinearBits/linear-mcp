@@ -1,0 +1,63 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.linearbits/linearbits",
+  "title": "LinearBits",
+  "description": "Access LinearBits learning progress, coding problems, study plans, canvases, ERP, and Jobs via MCP.",
+  "websiteUrl": "https://linearbits.com/mcp",
+  "icons": [
+    {
+      "src": "https://linearbits.com/brand-mark.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    },
+    {
+      "src": "https://linearbits.com/apple-touch-icon.png",
+      "mimeType": "image/png",
+      "sizes": ["180x180"]
+    }
+  ],
+  "repository": {
+    "url": "https://github.com/LinearBits/linear-mcp",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://linearbits.com/api/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Optional Personal Access Token (Bearer lb_pat_...). Omit to authenticate automatically via OAuth 2.1 + PKCE.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@linearbits/mcp",
+      "version": "1.0.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "LINEARBITS_MCP_TOKEN",
+          "description": "Optional scoped Personal Access Token (lb_pat_...). Leave empty to use automatic OAuth 2.1 browser sign-in.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "LINEARBITS_MCP_URL",
+          "description": "Optional override for self-hosted LinearBits instances (default: https://linearbits.com/api/mcp).",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

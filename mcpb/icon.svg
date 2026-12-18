@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">LinearBits</title>
+  <rect width="64" height="64" rx="14" fill="#0b2522" />
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="rgba(229,255,249,0.16)" stroke-width="1.5" />
+  <line x1="8" y1="56" x2="56" y2="8" stroke="#e5fff9" stroke-width="6" stroke-linecap="round" />
+  <rect x="10" y="42" width="12" height="12" rx="1.5" fill="#4fd3c4" />
+  <rect x="26" y="26" width="12" height="12" rx="1.5" fill="#3ad07f" />
+  <rect x="42" y="10" width="12" height="12" rx="1.5" fill="#4fd3c4" />
+</svg>

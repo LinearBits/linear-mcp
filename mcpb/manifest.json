@@ -1,0 +1,64 @@
+{
+  "manifest_version": "0.3",
+  "name": "linearbits",
+  "display_name": "LinearBits",
+  "version": "1.0.0",
+  "description": "Connect Claude Desktop to your LinearBits learning progress, coding problems, study plans, workspace canvases, ERP workspaces, and Jobs pipeline.",
+  "long_description": "Official LinearBits Model Context Protocol extension. Connects Claude Desktop to https://linearbits.com/api/mcp using OAuth 2.1 + PKCE browser sign-in or an optional scoped Personal Access Token (lb_pat_...).",
+  "author": {
+    "name": "LinearBits",
+    "url": "https://linearbits.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LinearBits/linear-mcp"
+  },
+  "homepage": "https://linearbits.com/mcp",
+  "documentation": "https://linearbits.com/mcp",
+  "support": "https://linearbits.com/help",
+  "icon": "icon.svg",
+  "license": "MIT",
+  "server": {
+    "type": "node",
+    "entry_point": "bin/linearbits-mcp.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/bin/linearbits-mcp.js"],
+      "env": {
+        "LINEARBITS_MCP_TOKEN": "${user_config.personal_access_token}",
+        "LINEARBITS_MCP_URL": "${user_config.mcp_url}"
+      }
+    }
+  },
+  "user_config": {
+    "personal_access_token": {
+      "type": "string",
+      "title": "Personal Access Token (optional)",
+      "description": "Optional scoped token (lb_pat_...) from Profile -> Integrations -> LinearBits MCP Hub. Leave blank to sign in automatically via OAuth 2.1 in your browser.",
+      "sensitive": true,
+      "required": false
+    },
+    "mcp_url": {
+      "type": "string",
+      "title": "LinearBits MCP Endpoint",
+      "description": "Override only for self-hosted LinearBits instances.",
+      "default": "https://linearbits.com/api/mcp",
+      "required": false
+    }
+  },
+  "keywords": [
+    "linearbits",
+    "learning",
+    "coding-interviews",
+    "study-plans",
+    "jobs",
+    "erp"
+  ],
+  "compatibility": {
+    "claude_desktop": ">=0.10.0",
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {
+      "node": ">=20.0.0"
+    }
+  }
+}

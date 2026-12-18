@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { getClientDefinitions, installClients, upsertTomlServerSection } from '../src/clients.js';
+
+describe('Universal LLM client config installer', () => {
+  it('installs non-destructively across all 11 supported clients (JSON & TOML)', () => {
+    const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-home-'));
+    try {
+      // Seed pre-existing user entries in Cursor & Codex to ensure preservation.
+      fs.mkdirSync(path.join(fakeHome, '.cursor'), { recursive: true });
+      fs.writeFileSync(
+        path.join(fakeHome, '.cursor', 'mcp.json'),
+        JSON.stringify({ mcpServers: { existing: { url: 'https://other.example/mcp' } } }, null, 2),
+      );
+      fs.mkdirSync(path.join(fakeHome, '.codex'), { recursive: true });
+      fs.writeFileSync(
+        path.join(fakeHome, '.codex', 'config.toml'),
+        'model = "gpt-5"\n\n[mcp_servers.other]\nurl = "https://other.example/mcp"\n',
+      );
+
+      const defs = getClientDefinitions({ platform: 'darwin', home: fakeHome, env: {} });
+      assert.equal(defs.length, 11);
+
+      const results = installClients({
+        all: true,
+        platform: 'darwin',
+        home: fakeHome,
+        env: {},
+      });
+      assert.equal(results.length, 11);
+
+      // Cursor preserved existing server and added linearbits
+      const cursorCfg = JSON.parse(fs.readFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8'));
+      assert.equal(cursorCfg.mcpServers.existing.url, 'https://other.example/mcp');
+      assert.equal(cursorCfg.mcpServers.linearbits.url, 'https://linearbits.com/api/mcp');
+
+      // Gemini CLI uses httpUrl
+      const geminiCfg = JSON.parse(fs.readFileSync(path.join(fakeHome, '.gemini', 'settings.json'), 'utf8'));
+      assert.equal(geminiCfg.mcpServers.linearbits.httpUrl, 'https://linearbits.com/api/mcp');
+
+      // Antigravity & Windsurf use serverUrl
+      const agyCfg = JSON.parse(
+        fs.readFileSync(path.join(fakeHome, '.gemini', 'antigravity', 'mcp_config.json'), 'utf8'),
+      );
+      assert.equal(agyCfg.mcpServers.linearbits.serverUrl, 'https://linearbits.com/api/mcp');
+      const windsurfCfg = JSON.parse(
+        fs.readFileSync(path.join(fakeHome, '.codeium', 'windsurf', 'mcp_config.json'), 'utf8'),
+      );
+      assert.equal(windsurfCfg.mcpServers.linearbits.serverUrl, 'https://linearbits.com/api/mcp');
+
+      // VS Code uses `servers` root key with `type: "http"`
+      const vscodeCfg = JSON.parse(
+        fs.readFileSync(
+          path.join(fakeHome, 'Library', 'Application Support', 'Code', 'User', 'mcp.json'),
+          'utf8',
+        ),
+      );
+      assert.equal(vscodeCfg.servers.linearbits.type, 'http');
+
+      // Codex TOML preserved existing sections and is idempotent on re-run
+      const codexPath = path.join(fakeHome, '.codex', 'config.toml');
+      const codexFirst = fs.readFileSync(codexPath, 'utf8');
+      assert.ok(codexFirst.includes('model = "gpt-5"'));
+      assert.ok(codexFirst.includes('[mcp_servers.other]'));
+      assert.ok(codexFirst.includes('[mcp_servers.linearbits]'));
+
+      const codexSecond = upsertTomlServerSection(
+        codexFirst,
+        '[mcp_servers.linearbits]\nurl = "https://linearbits.com/api/mcp"',
+      );
+      assert.equal(codexSecond.match(/\[mcp_servers\.linearbits\]/g).length, 1);
+    } finally {
+      fs.rmSync(fakeHome, { recursive: true, force: true });
+    }
+  });
+});

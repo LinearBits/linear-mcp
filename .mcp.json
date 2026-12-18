@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "linearbits": {
+      "type": "http",
+      "url": "https://linearbits.com/api/mcp"
+    }
+  }
+}

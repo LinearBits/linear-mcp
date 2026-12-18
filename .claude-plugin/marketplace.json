@@ -1,0 +1,35 @@
+{
+  "name": "linearbits",
+  "owner": {
+    "name": "LinearBits",
+    "url": "https://linearbits.com"
+  },
+  "metadata": {
+    "description": "Official LinearBits Claude Code plugins and MCP integrations.",
+    "version": "1.0.0",
+    "homepage": "https://linearbits.com/mcp"
+  },
+  "plugins": [
+    {
+      "name": "linearbits",
+      "source": "./",
+      "description": "Official LinearBits MCP server (OAuth 2.1 Streamable HTTP) plus guided study, debugging, canvas, ERP, and Jobs workflows.",
+      "version": "1.0.0",
+      "author": {
+        "name": "LinearBits",
+        "url": "https://linearbits.com"
+      },
+      "homepage": "https://linearbits.com/mcp",
+      "repository": "https://github.com/LinearBits/linear-mcp",
+      "license": "MIT",
+      "keywords": [
+        "linearbits",
+        "mcp",
+        "learning",
+        "interviews",
+        "jobs",
+        "erp"
+      ]
+    }
+  ]
+}

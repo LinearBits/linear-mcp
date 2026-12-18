@@ -1,0 +1,36 @@
+export const PACKAGE_NAME = '@linearbits/mcp';
+export const PACKAGE_VERSION = '1.0.0';
+export const SERVER_REGISTRY_NAME = 'com.linearbits/linearbits';
+export const DEFAULT_MCP_URL = 'https://linearbits.com/api/mcp';
+export const DEFAULT_APP_URL = 'https://linearbits.com';
+export const DOCS_URL = 'https://linearbits.com/mcp';
+export const REPO_URL = 'https://github.com/LinearBits/linear-mcp';
+export const MCPB_DOWNLOAD_URL = `${REPO_URL}/releases/latest/download/linearbits.mcpb`;
+export const DEFAULT_OAUTH_SCOPES = 'learn:read workspace:read jobs:read erp:read';
+export const SUPPORTED_PROTOCOL_VERSIONS = [
+  '2026-07-28',
+  '2025-11-25',
+  '2025-06-18',
+  '2025-03-26',
+  '2024-11-05',
+];
+
+export function normalizeMcpUrl(raw) {
+  const value = String(raw || process.env.LINEARBITS_MCP_URL || DEFAULT_MCP_URL).trim();
+  const parsed = new URL(value);
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error(`Unsupported MCP URL scheme: ${parsed.protocol}`);
+  }
+  return value.replace(/\/+$/, '');
+}
+
+export function buildCursorDeeplink(mcpUrl = DEFAULT_MCP_URL) {
+  const b64 = Buffer.from(JSON.stringify({ url: mcpUrl }), 'utf8').toString('base64');
+  return `cursor://anysphere.cursor-deeplink/mcp/install?name=linearbits&config=${encodeURIComponent(b64)}`;
+}
+
+export function buildVSCodeDeeplink(mcpUrl = DEFAULT_MCP_URL, insiders = false) {
+  const scheme = insiders ? 'vscode-insiders' : 'vscode';
+  const payload = JSON.stringify({ name: 'linearbits', type: 'http', url: mcpUrl });
+  return `${scheme}:mcp/install?${encodeURIComponent(payload)}`;
+}

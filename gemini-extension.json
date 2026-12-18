@@ -1,0 +1,11 @@
+{
+  "name": "linearbits",
+  "version": "1.0.0",
+  "description": "Connect Gemini CLI to LinearBits learning progress, coding problems, study plans, workspace canvases, ERP workspaces, and Jobs pipeline.",
+  "contextFileName": "GEMINI.md",
+  "mcpServers": {
+    "linearbits": {
+      "httpUrl": "https://linearbits.com/api/mcp"
+    }
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "name": "@linearbits/mcp",
+  "version": "1.0.0",
+  "mcpName": "com.linearbits/linearbits",
+  "description": "Official LinearBits MCP server CLI: zero-dependency stdio-to-Streamable-HTTP OAuth 2.1 bridge, universal LLM client auto-installer, and live diagnostics.",
+  "license": "MIT",
+  "author": {
+    "name": "LinearBits",
+    "url": "https://linearbits.com"
+  },
+  "homepage": "https://linearbits.com/mcp",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LinearBits/linear-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/LinearBits/linear-mcp/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "linearbits",
+    "claude",
+    "chatgpt",
+    "cursor",
+    "vscode",
+    "codex",
+    "gemini",
+    "antigravity",
+    "windsurf",
+    "zed",
+    "cline",
+    "oauth2",
+    "ai-assistant"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "linearbits-mcp": "./bin/linearbits-mcp.js"
+  },
+  "exports": {
+    ".": "./src/bridge.js",
+    "./auth": "./src/auth.js",
+    "./clients": "./src/clients.js",
+    "./doctor": "./src/doctor.js",
+    "./constants": "./src/constants.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "skills/",
+    "README.md",
+    "LICENSE",
+    "server.json"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "validate": "node scripts/validate-manifests.mjs",
+    "build:mcpb": "node scripts/build-mcpb.mjs",
+    "check": "npm run validate && npm test && npm run build:mcpb"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
