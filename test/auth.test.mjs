@@ -8,9 +8,12 @@ import { describe, it } from 'node:test';
 import {
   clearStoredAuth,
   createPkcePair,
+  discoverOAuthMetadata,
   getStoredAuth,
   loginWithOAuth,
   refreshAccessToken,
+  resolveAccessToken,
+  writeTokenStore,
 } from '../src/auth.js';
 
 describe('OAuth 2.1 PKCE + DCR client flow', () => {
@@ -150,4 +153,83 @@ describe('OAuth 2.1 PKCE + DCR client flow', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('passes AbortSignal.timeout to OAuth metadata/token fetches and proactively refreshes within expirySkewMs', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-auth-timeout-'));
+    const mcpUrl = 'https://linearbits.com/api/mcp';
+    try {
+      const seenSignals = [];
+      await assert.rejects(
+        () =>
+          discoverOAuthMetadata(
+            mcpUrl,
+            (_url, init = {}) => {
+              seenSignals.push(init.signal);
+              return new Promise(() => {});
+            },
+            { timeoutMs: 30 },
+          ),
+        /timeout|aborted/i,
+      );
+      assert.equal(seenSignals.length, 1);
+      assert.ok(seenSignals[0] instanceof AbortSignal);
+
+      await assert.rejects(
+        () =>
+          refreshAccessToken({
+            mcpUrl,
+            record: {
+              refreshToken: 'lbr_1',
+              clientId: 'lbc_1',
+              tokenEndpoint: 'https://linearbits.com/api/oauth/token',
+            },
+            configDir: tmpDir,
+            timeoutMs: 30,
+            fetchImpl: () => new Promise(() => {}),
+          }),
+        /timeout|aborted/i,
+      );
+
+      // Token expiring within expirySkewMs triggers proactive refresh in resolveAccessToken.
+      writeTokenStore(
+        {
+          [mcpUrl]: {
+            mcpUrl,
+            resource: mcpUrl,
+            clientId: 'lbc_skew',
+            tokenEndpoint: 'https://linearbits.com/api/oauth/token',
+            accessToken: 'lbj_nearly_expired',
+            refreshToken: 'lbr_skew_1',
+            scope: 'learn:read',
+            expiresAt: Date.now() + 2_000,
+          },
+        },
+        tmpDir,
+      );
+      let refreshedCount = 0;
+      const resolved = await resolveAccessToken({
+        mcpUrl,
+        configDir: tmpDir,
+        interactive: false,
+        expirySkewMs: 5_000,
+        fetchImpl: async (_url, init = {}) => {
+          assert.ok(init.signal instanceof AbortSignal);
+          refreshedCount += 1;
+          return new Response(
+            JSON.stringify({
+              access_token: 'lbj_proactively_refreshed',
+              refresh_token: 'lbr_skew_2',
+              expires_in: 3600,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      });
+      assert.equal(refreshedCount, 1);
+      assert.equal(resolved.token, 'lbj_proactively_refreshed');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
+

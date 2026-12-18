@@ -34,3 +34,4 @@ export function buildVSCodeDeeplink(mcpUrl = DEFAULT_MCP_URL, insiders = false) 
   const payload = JSON.stringify({ name: 'linearbits', type: 'http', url: mcpUrl });
   return `${scheme}:mcp/install?${encodeURIComponent(payload)}`;
 }
+

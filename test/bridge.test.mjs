@@ -10,19 +10,87 @@ import { StdioHttpBridge, parseSseEvents } from '../src/bridge.js';
 import { runDoctor } from '../src/doctor.js';
 
 describe('StdioHttpBridge and doctor', () => {
-  it('parses SSE data frames into discrete JSON-RPC payloads', () => {
+  it('parses SSE data frames into discrete JSON-RPC payloads across LF, CRLF, and mixed delimiters', () => {
     const sse = [
-      'event: message',
-      'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1}}',
-      '',
-      'event: message',
-      'data: {"jsonrpc":"2.0","id":1,"result":{"ok":true}}',
-      '',
-    ].join('\n');
+      'event: message\r\n',
+      'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1}}\r\n',
+      '\r\n',
+      'event: message\n',
+      'data: {"jsonrpc":"2.0","id":1,"result":{"ok":true}}\r\n',
+      '\n',
+    ].join('');
     const events = parseSseEvents(sse);
     assert.equal(events.length, 2);
     assert.equal(JSON.parse(events[0]).method, 'notifications/progress');
     assert.equal(JSON.parse(events[1]).id, 1);
+  });
+
+  it('flushes CRLF SSE events incrementally across split \\r | \\n\\r\\n and split UTF-8 chunks before stream close', async () => {
+    const outputs = [];
+    let streamController;
+    const stream = new ReadableStream({
+      start(controller) {
+        streamController = controller;
+      },
+    });
+
+    const bridge = new StdioHttpBridge({
+      mcpUrl: 'https://linearbits.com/api/mcp',
+      token: 'pat_static_1',
+      timeoutMs: 80,
+      onOutput: (line) => outputs.push(JSON.parse(line)),
+      logger: () => {},
+    });
+    bridge.fetchImpl = async (_url, init) => {
+      assert.ok(init?.signal instanceof AbortSignal, 'expected AbortSignal on bridge fetch');
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+      });
+    };
+
+    const reqDone = bridge.sendRequest(
+      JSON.stringify({ jsonrpc: '2.0', id: 42, method: 'tools/call', params: { name: 'search' } }),
+    );
+    const enc = new TextEncoder();
+
+    // Event 1: split right between `\r` and `\n\r\n`, plus split 4-byte UTF-8 emoji 🚀 across chunks!
+    const ev1 =
+      'event: message\r\ndata: {"jsonrpc":"2.0","method":"notifications/progress","params":{"note":"launch 🚀"}}\r\n\r\n';
+    const ev1Bytes = enc.encode(ev1);
+    const rocketIdx = ev1Bytes.indexOf(0xf0);
+    assert.ok(rocketIdx > 0, 'found 4-byte UTF-8 lead byte');
+
+    streamController.enqueue(ev1Bytes.subarray(0, rocketIdx + 2)); // splits 🚀 mid-sequence
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(outputs.length, 0);
+
+    // Enqueue up to and including the first `\r` of the trailing `\r\n\r\n`
+    streamController.enqueue(ev1Bytes.subarray(rocketIdx + 2, ev1Bytes.length - 3));
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(outputs.length, 0);
+
+    // Enqueue `\n\r\n` — Event 1 MUST flush immediately while stream remains open!
+    streamController.enqueue(ev1Bytes.subarray(ev1Bytes.length - 3));
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(outputs.length, 1, 'first CRLF event flushed incrementally before stream close');
+    assert.equal(outputs[0].params.note, 'launch 🚀');
+
+    // Event 2: split `\r\n\r` | `\n`, also exceeding total 80ms timeout across healthy active chunks!
+    const ev2 = 'event: message\r\ndata: {"jsonrpc":"2.0","id":42,"result":{"ok":true}}\r\n\r\n';
+    const ev2Bytes = enc.encode(ev2);
+    streamController.enqueue(ev2Bytes.subarray(0, ev2Bytes.length - 1)); // ends with `\r\n\r`
+    await new Promise((r) => setTimeout(r, 35));
+    assert.equal(outputs.length, 1);
+
+    streamController.enqueue(ev2Bytes.subarray(ev2Bytes.length - 1)); // final `\n`
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(outputs.length, 2, 'second CRLF event flushed incrementally before stream close');
+    assert.equal(outputs[1].id, 42);
+
+    streamController.close();
+    await reqDone;
+    assert.equal(outputs.length, 2);
   });
 
   it('forwards JSON, notifications, SSE streams, and auto-refreshes expired OAuth tokens on 401', async () => {
@@ -153,4 +221,226 @@ describe('StdioHttpBridge and doctor', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('coalesces 5 concurrent 401 refreshes against a strict single-use refresh-token server, caches warm tokens in memory, adopts sibling disk rotation, and enforces timeouts', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-race-'));
+    const mcpUrl = 'https://linearbits.com/api/mcp';
+    const tokenEndpoint = 'https://linearbits.com/api/oauth/token';
+
+    let validAccessToken = 'lbj_fresh_gen2';
+    const validRefreshTokens = new Set(['lbr_single_use_1']);
+    let refreshCalls = 0;
+
+    writeTokenStore(
+      {
+        [mcpUrl]: {
+          mcpUrl,
+          resource: mcpUrl,
+          clientId: 'lbc_concurrent',
+          tokenEndpoint,
+          accessToken: 'lbj_stale_gen1',
+          refreshToken: 'lbr_single_use_1',
+          scope: 'learn:read',
+          expiresAt: Date.now() + 60_000,
+        },
+      },
+      tmpDir,
+    );
+
+    const origReadFileSync = fs.readFileSync;
+    let tokenFileReads = 0;
+    fs.readFileSync = function patchedReadFileSync(target, ...rest) {
+      if (String(target).endsWith('tokens.json')) {
+        tokenFileReads += 1;
+      }
+      return origReadFileSync.call(this, target, ...rest);
+    };
+
+    try {
+      const outputs = [];
+      const bridge = new StdioHttpBridge({
+        mcpUrl,
+        configDir: tmpDir,
+        interactive: false,
+        onOutput: (line) => outputs.push(JSON.parse(line)),
+        logger: () => {},
+        fetchImpl: async (url, init = {}) => {
+          const target = String(url);
+          if (target === tokenEndpoint) {
+            refreshCalls += 1;
+            const form = new URLSearchParams(init.body);
+            const presented = form.get('refresh_token');
+            // Simulate network latency so concurrent callers overlap AND staggered callers arrive post-rotation.
+            await new Promise((r) => setTimeout(r, 25));
+            if (!validRefreshTokens.has(presented)) {
+              return new Response(JSON.stringify({ error: 'invalid_grant' }), {
+                status: 400,
+                headers: { 'Content-Type': 'application/json' },
+              });
+            }
+            validRefreshTokens.delete(presented);
+            validRefreshTokens.add('lbr_single_use_2');
+            return new Response(
+              JSON.stringify({
+                access_token: validAccessToken,
+                refresh_token: 'lbr_single_use_2',
+                expires_in: 3600,
+                scope: 'learn:read',
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+
+          const rpc = JSON.parse(init.body);
+          // Stagger RPC #4 and #5 401 responses so they arrive AFTER refreshPromise finished!
+          if (init.headers.Authorization !== `Bearer ${validAccessToken}`) {
+            if (rpc.id >= 4) {
+              await new Promise((r) => setTimeout(r, 45));
+            }
+            return new Response(JSON.stringify({ error: 'unauthorized' }), {
+              status: 401,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          return new Response(
+            JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { ok: true, id: rpc.id } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      });
+
+      // 1. Fire 5 concurrent RPCs with a stale cached/stored token against strict single-use refresh server.
+      await Promise.all(
+        [1, 2, 3, 4, 5].map((id) =>
+          bridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list', params: {} })),
+        ),
+      );
+
+      assert.equal(refreshCalls, 1, 'strict single-use refresh_token must be exchanged ONCE');
+      assert.equal(outputs.length, 5);
+      assert.deepEqual(
+        outputs.map((o) => o.result?.id).sort((a, b) => a - b),
+        [1, 2, 3, 4, 5],
+      );
+
+      // 2. Subsequent warm RPC requests must serve from in-memory cache with ZERO synchronous disk reads.
+      const readsBeforeWarm = tokenFileReads;
+      for (const id of [6, 7, 8]) {
+        await bridge.sendRequest(
+          JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list', params: {} }),
+        );
+      }
+      assert.equal(tokenFileReads, readsBeforeWarm, 'warm RPC calls must not read tokens.json from disk');
+      assert.equal(outputs.length, 8);
+
+      // 3. Sibling IDE process rotates tokens.json on disk: 401 adopts the sibling's token with 0 refresh HTTP calls!
+      validAccessToken = 'lbj_sibling_gen3';
+      writeTokenStore(
+        {
+          [mcpUrl]: {
+            mcpUrl,
+            resource: mcpUrl,
+            clientId: 'lbc_concurrent',
+            tokenEndpoint,
+            accessToken: 'lbj_sibling_gen3',
+            refreshToken: 'lbr_sibling_3',
+            scope: 'learn:read',
+            expiresAt: Date.now() + 60_000,
+          },
+        },
+        tmpDir,
+      );
+      await bridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list', params: {} }));
+      assert.equal(refreshCalls, 1, 'adopted sibling process rotated token without burning refresh token');
+      assert.equal(outputs.at(-1).result?.id, 9);
+
+      // 4. Separate refreshPromise vs authPromise: forceRefresh never piggybacks on in-flight non-forced authPromise.
+      bridge.cachedAuth = null;
+      let releaseSlowRead;
+      const slowGate = new Promise((r) => {
+        releaseSlowRead = r;
+      });
+      // Temporarily delay initial non-forced read via custom ensureToken interleaving:
+      validAccessToken = 'lbj_fresh_gen4';
+      validRefreshTokens.add('lbr_sibling_3');
+      writeTokenStore(
+        {
+          [mcpUrl]: {
+            mcpUrl,
+            resource: mcpUrl,
+            clientId: 'lbc_concurrent',
+            tokenEndpoint,
+            accessToken: 'lbj_expired_soon',
+            refreshToken: 'lbr_sibling_3',
+            scope: 'learn:read',
+            expiresAt: Date.now() - 1_000, // expired so non-forced resolveAccessToken hits network
+          },
+        },
+        tmpDir,
+      );
+      let firstRefreshDelayed = false;
+      const origFetch = bridge.fetchImpl;
+      bridge.fetchImpl = async (url, init = {}) => {
+        if (String(url) === tokenEndpoint && !firstRefreshDelayed) {
+          firstRefreshDelayed = true;
+          await slowGate;
+        }
+        return origFetch(url, init);
+      };
+      const nonForcedPromise = bridge.ensureToken({ forceRefresh: false });
+      // Update disk with fresh token rotated externally while nonForcedPromise is blocked
+      writeTokenStore(
+        {
+          [mcpUrl]: {
+            mcpUrl,
+            resource: mcpUrl,
+            clientId: 'lbc_concurrent',
+            tokenEndpoint,
+            accessToken: 'lbj_fresh_gen4',
+            refreshToken: 'lbr_gen4',
+            scope: 'learn:read',
+            expiresAt: Date.now() + 60_000,
+          },
+        },
+        tmpDir,
+      );
+      const forcedToken = await bridge.ensureToken({
+        forceRefresh: true,
+        failedToken: 'lbj_expired_soon',
+      });
+      assert.equal(forcedToken, 'lbj_fresh_gen4');
+      releaseSlowRead();
+      await nonForcedPromise;
+      assert.equal(bridge.cachedAuth.token, 'lbj_fresh_gen4', 'older authPromise did not clobber cachedAuth');
+
+      // 5. Hung fetch times out cleanly with JSON-RPC error instead of stalling forever.
+      const timeoutOutputs = [];
+      const hungBridge = new StdioHttpBridge({
+        mcpUrl,
+        token: 'pat_1',
+        timeoutMs: 35,
+        onOutput: (line) => timeoutOutputs.push(JSON.parse(line)),
+        logger: () => {},
+        fetchImpl: () => new Promise(() => {}),
+      });
+      await hungBridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id: 99, method: 'tools/list' }));
+      assert.equal(timeoutOutputs.length, 1);
+      assert.equal(timeoutOutputs[0].id, 99);
+      assert.match(timeoutOutputs[0].error.message, /timed out/i);
+
+      // 6. Doctor respects timeoutMs on hung endpoints.
+      const hungDoctor = await runDoctor({
+        mcpUrl,
+        token: 'pat_1',
+        timeoutMs: 30,
+        fetchImpl: () => new Promise(() => {}),
+      });
+      assert.equal(hungDoctor.ok, false);
+      assert.ok(hungDoctor.checks.every((c) => !c.ok));
+    } finally {
+      fs.readFileSync = origReadFileSync;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
+

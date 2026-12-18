@@ -1,4 +1,9 @@
-import { defaultConfigDir, resolveAccessToken } from './auth.js';
+import {
+  DEFAULT_FETCH_TIMEOUT_MS,
+  defaultConfigDir,
+  fetchWithTimeout,
+  resolveAccessToken,
+} from './auth.js';
 import { DEFAULT_MCP_URL, PACKAGE_VERSION, normalizeMcpUrl } from './constants.js';
 
 export async function runDoctor({
@@ -7,6 +12,7 @@ export async function runDoctor({
   env = process.env,
   configDir = defaultConfigDir(env),
   fetchImpl = fetch,
+  timeoutMs = Number(env.LINEARBITS_MCP_TIMEOUT_MS) || DEFAULT_FETCH_TIMEOUT_MS,
 } = {}) {
   const endpoint = normalizeMcpUrl(mcpUrl);
   const origin = new URL(endpoint).origin;
@@ -14,7 +20,12 @@ export async function runDoctor({
 
   const probeJson = async (name, url) => {
     try {
-      const res = await fetchImpl(url, { headers: { Accept: 'application/json' } });
+      const res = await fetchWithTimeout(
+        fetchImpl,
+        url,
+        { headers: { Accept: 'application/json' } },
+        timeoutMs,
+      );
       const text = await res.text();
       let data = null;
       try {
@@ -50,11 +61,16 @@ export async function runDoctor({
 
   // Check unauthenticated 401 challenge (must advertise resource_metadata)
   try {
-    const res = await fetchImpl(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } }),
-    });
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      endpoint,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } }),
+      },
+      timeoutMs,
+    );
     const wwwAuth = res.headers.get('www-authenticate') || '';
     const hasMeta = wwwAuth.includes('resource_metadata=');
     checks.push({
@@ -82,29 +98,35 @@ export async function runDoctor({
     configDir,
     interactive: false,
     fetchImpl,
+    timeoutMs,
   });
 
   if (auth?.token) {
     try {
-      const initRes = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Authorization: `Bearer ${auth.token}`,
-          'User-Agent': `linearbits-mcp/${PACKAGE_VERSION}`,
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'initialize',
-          params: {
-            protocolVersion: '2025-11-25',
-            capabilities: {},
-            clientInfo: { name: 'linearbits-mcp-doctor', version: PACKAGE_VERSION },
+      const initRes = await fetchWithTimeout(
+        fetchImpl,
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${auth.token}`,
+            'User-Agent': `linearbits-mcp/${PACKAGE_VERSION}`,
           },
-        }),
-      });
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'initialize',
+            params: {
+              protocolVersion: '2025-11-25',
+              capabilities: {},
+              clientInfo: { name: 'linearbits-mcp-doctor', version: PACKAGE_VERSION },
+            },
+          }),
+        },
+        timeoutMs,
+      );
       const initJson = await initRes.json().catch(() => null);
       checks.push({
         name: 'Authenticated initialize',
@@ -116,15 +138,20 @@ export async function runDoctor({
           : `HTTP ${initRes.status}`,
       });
 
-      const listRes = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Authorization: `Bearer ${auth.token}`,
+      const listRes = await fetchWithTimeout(
+        fetchImpl,
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${auth.token}`,
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
         },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
-      });
+        timeoutMs,
+      );
       const listJson = await listRes.json().catch(() => null);
       const count = Array.isArray(listJson?.result?.tools) ? listJson.result.tools.length : 0;
       checks.push({
@@ -175,3 +202,4 @@ function summarizeProbe(name, data) {
   }
   return 'OK';
 }
+

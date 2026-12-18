@@ -18,3 +18,4 @@ jobs:
         run: |
           node bin/linearbits-mcp.js --version
           node bin/linearbits-mcp.js deeplinks
+

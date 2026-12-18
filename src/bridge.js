@@ -8,13 +8,16 @@ import {
 } from './auth.js';
 import { PACKAGE_VERSION, normalizeMcpUrl } from './constants.js';
 
+export const DEFAULT_BRIDGE_TIMEOUT_MS = 30_000;
+export const DEFAULT_EXPIRY_SKEW_MS = 5_000;
+
 /**
  * Parse a text/event-stream body into discrete JSON-RPC payloads.
  */
 export function parseSseEvents(rawText) {
   const events = [];
   let dataLines = [];
-  for (const line of String(rawText).split(/\r?\n/)) {
+  for (const line of String(rawText).split(/\r\n|\r|\n/)) {
     if (line === '') {
       if (dataLines.length > 0) {
         const joined = dataLines.join('\n').trim();
@@ -44,6 +47,8 @@ export class StdioHttpBridge {
     fetchImpl = fetch,
     openUrl,
     interactive = true,
+    timeoutMs = Number(env.LINEARBITS_MCP_TIMEOUT_MS) || DEFAULT_BRIDGE_TIMEOUT_MS,
+    expirySkewMs = DEFAULT_EXPIRY_SKEW_MS,
     onOutput = (line) => process.stdout.write(`${line}\n`),
     logger = (msg) => process.stderr.write(`${msg}\n`),
   } = {}) {
@@ -54,31 +59,81 @@ export class StdioHttpBridge {
     this.fetchImpl = fetchImpl;
     this.openUrl = openUrl;
     this.interactive = interactive;
+    this.timeoutMs = timeoutMs;
+    this.expirySkewMs = expirySkewMs;
     this.onOutput = onOutput;
     this.logger = logger;
     this.protocolVersion = '';
+    this.cachedAuth = null;
     this.authPromise = null;
+    this.refreshPromise = null;
+    this.authGeneration = 0;
   }
 
-  async ensureToken({ forceRefresh = false } = {}) {
+  isFreshAuth(entry) {
+    const tok = entry?.token || entry?.accessToken;
+    if (!tok) return false;
+    const expiresAt = entry?.expiresAt;
+    return !expiresAt || Date.now() + this.expirySkewMs < expiresAt;
+  }
+
+  cacheRecord(record, fallbackToken = '') {
+    const tok = record?.accessToken || fallbackToken;
+    if (!tok) return null;
+    this.cachedAuth = {
+      token: tok,
+      expiresAt: record?.expiresAt ?? null,
+      record: record ?? null,
+    };
+    return tok;
+  }
+
+  async ensureToken({ forceRefresh = false, failedToken = '' } = {}) {
     if (this.staticToken) {
       return this.staticToken;
     }
-    if (this.authPromise) {
-      return this.authPromise;
-    }
-    this.authPromise = (async () => {
-      if (forceRefresh) {
+
+    if (forceRefresh) {
+      if (
+        failedToken &&
+        this.isFreshAuth(this.cachedAuth) &&
+        this.cachedAuth.token !== failedToken
+      ) {
+        return this.cachedAuth.token;
+      }
+      if (this.refreshPromise) {
+        return this.refreshPromise;
+      }
+      this.authGeneration += 1;
+      this.refreshPromise = (async () => {
+        if (
+          failedToken &&
+          this.isFreshAuth(this.cachedAuth) &&
+          this.cachedAuth.token !== failedToken
+        ) {
+          return this.cachedAuth.token;
+        }
         const stored = getStoredAuth(this.mcpUrl, this.configDir);
+        if (failedToken && this.isFreshAuth(stored) && stored.accessToken !== failedToken) {
+          return this.cacheRecord(stored);
+        }
+        this.cachedAuth = null;
         if (stored?.refreshToken) {
           const refreshed = await refreshAccessToken({
             mcpUrl: this.mcpUrl,
             record: stored,
             configDir: this.configDir,
             fetchImpl: this.fetchImpl,
+            timeoutMs: this.timeoutMs,
           });
           if (refreshed?.accessToken) {
-            return refreshed.accessToken;
+            return this.cacheRecord(refreshed);
+          }
+          if (failedToken) {
+            const latest = getStoredAuth(this.mcpUrl, this.configDir);
+            if (this.isFreshAuth(latest) && latest.accessToken !== failedToken) {
+              return this.cacheRecord(latest);
+            }
           }
         }
         if (!this.interactive) {
@@ -92,10 +147,28 @@ export class StdioHttpBridge {
           fetchImpl: this.fetchImpl,
           openUrl: this.openUrl,
           logger: this.logger,
+          httpTimeoutMs: this.timeoutMs,
         });
-        return fresh.accessToken;
+        return this.cacheRecord(fresh);
+      })();
+      try {
+        return await this.refreshPromise;
+      } finally {
+        this.refreshPromise = null;
       }
+    }
 
+    if (this.isFreshAuth(this.cachedAuth)) {
+      return this.cachedAuth.token;
+    }
+    if (this.refreshPromise) {
+      return this.refreshPromise;
+    }
+    if (this.authPromise) {
+      return this.authPromise;
+    }
+    const generation = this.authGeneration;
+    this.authPromise = (async () => {
       const resolved = await resolveAccessToken({
         mcpUrl: this.mcpUrl,
         token: this.staticToken,
@@ -105,13 +178,19 @@ export class StdioHttpBridge {
         fetchImpl: this.fetchImpl,
         openUrl: this.openUrl,
         logger: this.logger,
+        timeoutMs: this.timeoutMs,
+        expirySkewMs: this.expirySkewMs,
       });
       if (!resolved?.token) {
         throw new Error(
           'Not authenticated with LinearBits. Run `npx @linearbits/mcp login` or set LINEARBITS_MCP_TOKEN.',
         );
       }
-      return resolved.token;
+      if (generation === this.authGeneration) {
+        this.cacheRecord(resolved.record, resolved.token);
+        return resolved.token;
+      }
+      return this.isFreshAuth(this.cachedAuth) ? this.cachedAuth.token : resolved.token;
     })();
     try {
       return await this.authPromise;
@@ -157,22 +236,84 @@ export class StdioHttpBridge {
     const isNotification = parsed.id === undefined;
 
     const dispatchOnce = async (token) => {
-      return this.fetchImpl(this.mcpUrl, {
-        method: 'POST',
-        headers: this.buildHeaders(token, parsed),
-        body: rawLine,
-      });
+      const timeoutMs = Number(this.timeoutMs);
+      if (!(timeoutMs > 0)) {
+        const res = await this.fetchImpl(this.mcpUrl, {
+          method: 'POST',
+          headers: this.buildHeaders(token, parsed),
+          body: rawLine,
+        });
+        return {
+          res,
+          touchTimeout: () => {},
+          clearAttemptTimeout: () => {},
+          raceTimeout: (promise) => promise,
+        };
+      }
+      const controller = new AbortController();
+      let timer = null;
+      const makeTimeoutError = () =>
+        new DOMException(`LinearBits MCP request timed out after ${timeoutMs}ms`, 'TimeoutError');
+      const touchTimeout = () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          controller.abort(makeTimeoutError());
+        }, timeoutMs);
+      };
+      const clearAttemptTimeout = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
+      const raceTimeout = async (promise) => {
+        if (controller.signal.aborted) {
+          throw controller.signal.reason ?? makeTimeoutError();
+        }
+        let onAbort;
+        const abortPromise = new Promise((_, reject) => {
+          onAbort = () => reject(controller.signal.reason ?? makeTimeoutError());
+          controller.signal.addEventListener('abort', onAbort, { once: true });
+        });
+        const tracked = Promise.resolve().then(() => promise);
+        tracked.catch(() => {});
+        try {
+          return await Promise.race([tracked, abortPromise]);
+        } finally {
+          controller.signal.removeEventListener('abort', onAbort);
+        }
+      };
+      touchTimeout();
+      try {
+        const res = await raceTimeout(
+          this.fetchImpl(this.mcpUrl, {
+            method: 'POST',
+            headers: this.buildHeaders(token, parsed),
+            body: rawLine,
+            signal: controller.signal,
+          }),
+        );
+        touchTimeout();
+        return { res, touchTimeout, clearAttemptTimeout, raceTimeout };
+      } catch (err) {
+        clearAttemptTimeout();
+        throw err;
+      }
     };
 
+    let attempt = null;
     try {
       let token = await this.ensureToken();
-      let res = await dispatchOnce(token);
+      attempt = await dispatchOnce(token);
 
-      if (res.status === 401 && !this.staticToken) {
-        token = await this.ensureToken({ forceRefresh: true });
-        res = await dispatchOnce(token);
+      if (attempt.res.status === 401 && !this.staticToken) {
+        attempt.clearAttemptTimeout();
+        attempt.res.body?.cancel?.().catch(() => {});
+        token = await this.ensureToken({ forceRefresh: true, failedToken: token });
+        attempt = await dispatchOnce(token);
       }
 
+      const { res, touchTimeout, raceTimeout } = attempt;
       if (res.status === 202 || res.status === 204) {
         return;
       }
@@ -183,28 +324,44 @@ export class StdioHttpBridge {
           const reader = res.body.getReader();
           const decoder = new TextDecoder();
           let buffer = '';
-          while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const boundary = buffer.lastIndexOf('\n\n');
-            if (boundary !== -1) {
-              const chunk = buffer.slice(0, boundary + 2);
-              buffer = buffer.slice(boundary + 2);
-              for (const payload of parseSseEvents(chunk)) {
-                this.observeResponse(parsed, payload);
-                this.onOutput(payload);
+          let carryCr = false;
+          const appendDecoded = (decoded, flush = false) => {
+            let text = (carryCr ? '\r' : '') + decoded;
+            carryCr = false;
+            if (!flush && text.endsWith('\r')) {
+              carryCr = true;
+              text = text.slice(0, -1);
+            }
+            buffer += text.replace(/\r\n|\r/g, '\n');
+          };
+          try {
+            while (true) {
+              const { value, done } = await raceTimeout(reader.read());
+              if (done) break;
+              touchTimeout();
+              appendDecoded(decoder.decode(value, { stream: true }), false);
+              const boundary = buffer.lastIndexOf('\n\n');
+              if (boundary !== -1) {
+                const chunk = buffer.slice(0, boundary + 2);
+                buffer = buffer.slice(boundary + 2);
+                for (const payload of parseSseEvents(chunk)) {
+                  this.observeResponse(parsed, payload);
+                  this.onOutput(payload);
+                }
               }
             }
+          } catch (streamErr) {
+            reader.cancel?.().catch(() => {});
+            throw streamErr;
           }
-          buffer += decoder.decode();
+          appendDecoded(decoder.decode(), true);
           for (const payload of parseSseEvents(buffer)) {
             this.observeResponse(parsed, payload);
             this.onOutput(payload);
           }
           return;
         }
-        const text = await res.text();
+        const text = await raceTimeout(res.text());
         for (const payload of parseSseEvents(text)) {
           this.observeResponse(parsed, payload);
           this.onOutput(payload);
@@ -212,7 +369,7 @@ export class StdioHttpBridge {
         return;
       }
 
-      const text = await res.text();
+      const text = await raceTimeout(res.text());
       if (!res.ok) {
         if (!isNotification) {
           let message = `LinearBits MCP HTTP ${res.status}`;
@@ -254,6 +411,8 @@ export class StdioHttpBridge {
       } else {
         this.logger(`[linearbits-mcp] notification error: ${err instanceof Error ? err.message : err}`);
       }
+    } finally {
+      attempt?.clearAttemptTimeout();
     }
   }
 
@@ -285,3 +444,4 @@ export class StdioHttpBridge {
     });
   }
 }
+

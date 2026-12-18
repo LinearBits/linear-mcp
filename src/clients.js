@@ -338,3 +338,4 @@ export function installClients({
 
   return selected.map((client) => installForClient(client, { mcpUrl, token, dryRun }));
 }
+

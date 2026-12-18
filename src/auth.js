@@ -67,13 +67,55 @@ function saveStoredAuth(mcpUrl, record, configDir = defaultConfigDir()) {
   writeTokenStore(store, configDir);
 }
 
+export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
+
+export async function fetchWithTimeout(
+  fetchImpl,
+  url,
+  init = {},
+  timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
+) {
+  if (!(Number(timeoutMs) > 0) || init.signal) {
+    return fetchImpl(url, init);
+  }
+  const ms = Number(timeoutMs);
+  const signal = AbortSignal.timeout(ms);
+  if (signal.aborted) {
+    throw (
+      signal.reason ?? new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+    );
+  }
+  let onAbort;
+  const keepAlive = setTimeout(() => {}, ms + 50);
+  const abortPromise = new Promise((_, reject) => {
+    onAbort = () =>
+      reject(
+        signal.reason ??
+          new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+      );
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  const reqPromise = Promise.resolve().then(() => fetchImpl(url, { ...init, signal }));
+  reqPromise.catch(() => {});
+  try {
+    return await Promise.race([reqPromise, abortPromise]);
+  } finally {
+    clearTimeout(keepAlive);
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
 export function createPkcePair() {
   const verifier = crypto.randomBytes(48).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
   return { verifier, challenge };
 }
 
-export async function discoverOAuthMetadata(mcpUrl, fetchImpl = fetch) {
+export async function discoverOAuthMetadata(
+  mcpUrl,
+  fetchImpl = fetch,
+  { timeoutMs = DEFAULT_FETCH_TIMEOUT_MS } = {},
+) {
   const endpoint = normalizeMcpUrl(mcpUrl);
   const u = new URL(endpoint);
   const origin = u.origin;
@@ -83,7 +125,12 @@ export async function discoverOAuthMetadata(mcpUrl, fetchImpl = fetch) {
     `${origin}/.well-known/oauth-protected-resource${u.pathname}`,
     `${origin}/.well-known/oauth-protected-resource`,
   ]) {
-    const res = await fetchImpl(candidate, { headers: { Accept: 'application/json' } });
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      candidate,
+      { headers: { Accept: 'application/json' } },
+      timeoutMs,
+    );
     if (res.ok) {
       protectedResource = await res.json();
       break;
@@ -98,7 +145,12 @@ export async function discoverOAuthMetadata(mcpUrl, fetchImpl = fetch) {
     `${authIssuer}/.well-known/oauth-authorization-server`,
     `${authIssuer}/.well-known/openid-configuration`,
   ]) {
-    const res = await fetchImpl(candidate, { headers: { Accept: 'application/json' } });
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      candidate,
+      { headers: { Accept: 'application/json' } },
+      timeoutMs,
+    );
     if (res.ok) {
       authServer = await res.json();
       break;
@@ -138,6 +190,7 @@ export async function refreshAccessToken({
   record,
   configDir = defaultConfigDir(),
   fetchImpl = fetch,
+  timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
 }) {
   if (!record?.refreshToken || !record?.clientId || !record?.tokenEndpoint) {
     return null;
@@ -148,11 +201,16 @@ export async function refreshAccessToken({
     client_id: record.clientId,
     resource: record.resource || normalizeMcpUrl(mcpUrl),
   });
-  const res = await fetchImpl(record.tokenEndpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-    body: body.toString(),
-  });
+  const res = await fetchWithTimeout(
+    fetchImpl,
+    record.tokenEndpoint,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: body.toString(),
+    },
+    timeoutMs,
+  );
   if (!res.ok) {
     return null;
   }
@@ -181,10 +239,13 @@ export async function loginWithOAuth({
   openUrl = openBrowser,
   logger = (msg) => process.stderr.write(`${msg}\n`),
   timeoutMs = 5 * 60 * 1000,
+  httpTimeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
   clientName = `LinearBits MCP CLI (${PACKAGE_VERSION})`,
 } = {}) {
   const endpoint = normalizeMcpUrl(mcpUrl);
-  const { resource, authServer } = await discoverOAuthMetadata(endpoint, fetchImpl);
+  const { resource, authServer } = await discoverOAuthMetadata(endpoint, fetchImpl, {
+    timeoutMs: httpTimeoutMs,
+  });
   if (!authServer.registration_endpoint) {
     throw new Error('Authorization server does not advertise a Dynamic Client Registration endpoint');
   }
@@ -249,15 +310,20 @@ export async function loginWithOAuth({
     const existing = getStoredAuth(endpoint, configDir);
     let clientId = existing?.clientId;
     if (!clientId) {
-      const regRes = await fetchImpl(authServer.registration_endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          client_name: clientName,
-          redirect_uris: [redirectUri],
-          token_endpoint_auth_method: 'none',
-        }),
-      });
+      const regRes = await fetchWithTimeout(
+        fetchImpl,
+        authServer.registration_endpoint,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            client_name: clientName,
+            redirect_uris: [redirectUri],
+            token_endpoint_auth_method: 'none',
+          }),
+        },
+        httpTimeoutMs,
+      );
       if (!regRes.ok) {
         const text = await regRes.text().catch(() => '');
         throw new Error(`Dynamic client registration failed (${regRes.status}): ${text}`);
@@ -293,11 +359,16 @@ export async function loginWithOAuth({
       code_verifier: verifier,
       resource,
     });
-    const tokRes = await fetchImpl(authServer.token_endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body: tokenForm.toString(),
-    });
+    const tokRes = await fetchWithTimeout(
+      fetchImpl,
+      authServer.token_endpoint,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: tokenForm.toString(),
+      },
+      httpTimeoutMs,
+    );
     if (!tokRes.ok) {
       const text = await tokRes.text().catch(() => '');
       throw new Error(`OAuth token exchange failed (${tokRes.status}): ${text}`);
@@ -333,6 +404,8 @@ export async function resolveAccessToken({
   fetchImpl = fetch,
   openUrl = openBrowser,
   logger = (msg) => process.stderr.write(`${msg}\n`),
+  timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
+  expirySkewMs = 0,
 } = {}) {
   const staticToken = String(token || env.LINEARBITS_MCP_TOKEN || '').trim();
   if (staticToken) {
@@ -342,7 +415,7 @@ export async function resolveAccessToken({
   const endpoint = normalizeMcpUrl(mcpUrl);
   const stored = getStoredAuth(endpoint, configDir);
   if (stored?.accessToken) {
-    if (!stored.expiresAt || Date.now() < stored.expiresAt) {
+    if (!stored.expiresAt || Date.now() + expirySkewMs < stored.expiresAt) {
       return { token: stored.accessToken, kind: 'oauth', record: stored };
     }
     const refreshed = await refreshAccessToken({
@@ -350,6 +423,7 @@ export async function resolveAccessToken({
       record: stored,
       configDir,
       fetchImpl,
+      timeoutMs,
     });
     if (refreshed?.accessToken) {
       return { token: refreshed.accessToken, kind: 'oauth', record: refreshed };
@@ -365,6 +439,8 @@ export async function resolveAccessToken({
     fetchImpl,
     openUrl,
     logger,
+    httpTimeoutMs: timeoutMs,
   });
   return { token: fresh.accessToken, kind: 'oauth', record: fresh };
 }
+
