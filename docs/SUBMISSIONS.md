@@ -17,20 +17,19 @@ This document tracks every public LLM MCP registry, directory, and marketplace w
 ## 2. Official MCP Registry (`registry.modelcontextprotocol.io`)
 Feeds the **GitHub MCP Registry**, **VS Code MCP Gallery**, and downstream directories.
 
-1. Generate an Ed25519 domain keypair (once):
+1. Generate an Ed25519 domain keypair (once, stored at `~/.config/linearbits-mcp/registry-ed25519.pem`, mode `0600`):
    ```bash
-   openssl genpkey -algorithm Ed25519 -out ~/.config/linearbits-mcp/registry-key.pem
-   PUB_B64=$(openssl pkey -in ~/.config/linearbits-mcp/registry-key.pem -pubout -outform DER | tail -c 32 | base64)
-   echo "v=MCPv1; k=ed25519; p=${PUB_B64}"
+   node scripts/setup-registry-auth.mjs
    ```
-2. Set Railway env var `MCP_REGISTRY_AUTH="v=MCPv1; k=ed25519; p=${PUB_B64}"` on `linearbits-app` so `https://linearbits.com/.well-known/mcp-registry-auth` returns `200 OK` (no redirect).
-3. Authenticate and publish using `mcp-publisher`:
+2. Set Railway env var `MCP_REGISTRY_AUTH="v=MCPv1; k=ed25519; p=<PUB_B64>"` on `linearbits-app` so `https://linearbits.com/.well-known/mcp-registry-auth` returns `200 OK` (no redirect).
+3. Authenticate and publish using `mcp-publisher` (`brew install mcp-publisher`):
    ```bash
-   PRIV_HEX=$(openssl pkey -in ~/.config/linearbits-mcp/registry-key.pem -outform DER | tail -c 32 | xxd -p -c 64)
-   mcp-publisher login http --domain=linearbits.com --private-key="$PRIV_HEX"
-   mcp-publisher publish
+   # Once @linearbits/mcp is published on npm:
+   node scripts/publish-registry.mjs
+
+   # Or publish only the remote Streamable HTTP server immediately before npm publish:
+   node scripts/publish-registry.mjs --remote-only
    ```
-   *(If `@linearbits/mcp` is not yet on npm, temporarily publish with only `remotes` and re-publish with `packages` right after `npm publish`.)*
 
 ## 3. Anthropic Connectors Directory (Claude.ai & Claude Desktop)
 - **Server URL:** `https://linearbits.com/api/mcp`
