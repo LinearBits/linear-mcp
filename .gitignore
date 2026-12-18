@@ -4,3 +4,7 @@ dist/
 *.log
 *.tgz
 
+
+# Local agent skills
+.agents/
+skills-lock.json
