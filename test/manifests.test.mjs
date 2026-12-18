@@ -8,6 +8,7 @@ import { buildMcpbBundle } from '../scripts/build-mcpb.mjs';
 import { generateRegistryAuthProof } from '../scripts/setup-registry-auth.mjs';
 import { validateAllManifests } from '../scripts/validate-manifests.mjs';
 import { buildCursorDeeplink, buildVSCodeDeeplink } from '../src/constants.js';
+import { runDoctor } from '../src/doctor.js';
 
 describe('Ecosystem manifests, deeplinks, and .mcpb bundle', () => {
   it('validates every LLM registry and plugin manifest', () => {
@@ -58,5 +59,40 @@ describe('Ecosystem manifests, deeplinks, and .mcpb bundle', () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('flags duplicate tool names in doctor checks', async () => {
+    const fakeFetch = async (url) => {
+      if (url.endsWith('/server-card.json')) {
+        return new Response(
+          JSON.stringify({
+            name: 'com.linearbits/linearbits',
+            version: '2.2.0',
+            tools: [{ name: 'get_problem' }, { name: 'get_problem' }],
+            resources: [],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/mcp')) {
+        return new Response('', {
+          status: 401,
+          headers: { 'www-authenticate': 'Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource/api/mcp"' },
+        });
+      }
+      return new Response(JSON.stringify({ resource: 'https://example.test/api/mcp', issuer: 'https://example.test', authorization_endpoint: 'https://example.test/connect' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const report = await runDoctor({
+      mcpUrl: 'https://example.test/api/mcp',
+      fetchImpl: fakeFetch,
+      configDir: path.join(os.tmpdir(), 'lb-no-creds-doctor-test'),
+    });
+    assert.equal(report.ok, false);
+    const cardCheck = report.checks.find((c) => c.name === 'MCP Server Card');
+    assert.equal(cardCheck.ok, false);
+    assert.match(cardCheck.summary, /duplicate tool\(s\): get_problem/);
   });
 });

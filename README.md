@@ -185,13 +185,13 @@ Add to `cline_mcp_settings.json`:
 
 | Scope | Mode | Tools |
 | --- | --- | --- |
-| `learn:read` | Read-only | `search`, `fetch`, `search_learning`, `get_learning_progress`, `get_course_evidence`, `get_course_overview`, `get_lesson`, `get_problem`, `get_skill_mastery`, `list_study_plans`, `get_study_plan`, `list_credentials` |
+| `learn:read` | Read-only | `search`, `fetch`, `search_learning`, `get_learning_progress`, `get_course_evidence`, `get_course_overview`, `get_lesson`, `get_problem`, `get_problem_solutions`, `get_skill_mastery`, `list_study_plans`, `get_study_plan`, `list_credentials` |
 | `learn:write` | Write (opt-in) | `save_problem_bookmark`, `create_study_plan` |
 | `workspace:read` | Read-only | `search_workspace`, `list_canvases`, `get_canvas`, `list_bookings`, `list_tickets` |
 | `workspace:write` | Write (opt-in) | `create_canvas`, `append_canvas_note` |
 | `erp:read` | Read-only | `list_erp_workspaces`, `search_erp` |
-| `jobs:read` | Read-only | `search_jobs`, `get_job`, `list_matches`, `list_applications`, `get_application`, `get_pipeline_summary`, `get_preferences`, `get_credits`, `get_setup_status`, `list_unread_mail`, `list_resumes`, `get_resume`, `list_cover_letters`, `list_answers` |
-| `jobs:write` | Write (opt-in) | `save_job`, `decide_match`, `set_autopilot`, `update_application_note` |
+| `jobs:read` | Read-only | `search_jobs` *(deprecated)*, `get_job`, `list_matches`, `list_applications`, `get_application`, `get_pipeline_summary`, `get_preferences`, `get_credits`, `get_setup_status`, `list_unread_mail`, `list_resumes`, `get_resume`, `list_cover_letters`, `list_answers` |
+| `jobs:write` | Write (opt-in) | `save_job`, `decide_match`, `set_autopilot` *(deprecated; `running=false` only)*, `update_application_note` |
 
 Resources (`linearbits://learn/...`, `linearbits://workspace/...`, `linearbits://erp/...`, `linearbits://jobs/...`) and prompts (`continue_learning`, `debug_problem`, `build_study_plan`, `plan_job_search`, `prepare_for_role`, `draft_follow_up`) with `completion/complete` are gated by the same scopes.
 
@@ -201,7 +201,7 @@ Resources (`linearbits://learn/...`, `linearbits://workspace/...`, `linearbits:/
 
 - OAuth 2.1 + PKCE S256, Dynamic Client Registration (DCR), Client ID Metadata Documents (CIMD), and rotating refresh tokens with reuse revocation.
 - Bearer-only transport — cookies are never accepted on `/api/mcp`.
-- Hidden judge test suites and reference solutions are never exposed.
+- Hidden judge test suites are never exposed; open reference solutions are available to signed-in members via `get_problem` and `get_problem_solutions`.
 - Every tool call, resource read, and prompt fetch is recorded in your personal MCP Audit Log without storing sensitive payloads.
 - Revoke any assistant or token anytime at [https://linearbits.com/profile#integrations](https://linearbits.com/profile#integrations).
 

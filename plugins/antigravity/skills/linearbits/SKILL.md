@@ -12,7 +12,7 @@ Use the `linearbits` MCP server tools, resources, and prompts to help the user s
 ### 1. Learning & Interview Prep (`learn:read`, `learn:write`)
 - Start with `get_learning_progress` and `get_skill_mastery` (or read `linearbits://learn/progress`) to understand active courses and weak spots.
 - Use `get_course_evidence` to identify the next uncompleted lessons or checkpoints.
-- Use `get_problem` or `get_lesson` when coaching on a specific item. Guide the user through invariants, complexity bounds, and edge cases rather than giving away a complete solution unless asked.
+- Use `get_problem` or `get_lesson` when coaching on a specific item (and `get_problem_solutions` only when the user explicitly requests reference code). Guide the user through invariants, complexity bounds, and edge cases rather than giving away a complete solution unless asked.
 - Propose a concrete study plan first and ask for explicit confirmation before calling `create_study_plan` or `save_problem_bookmark`.
 
 ### 2. Study Workspace (`workspace:read`, `workspace:write`)
