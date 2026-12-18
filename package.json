@@ -59,6 +59,8 @@
     "test": "node --test test/*.test.mjs",
     "validate": "node scripts/validate-manifests.mjs",
     "build:mcpb": "node scripts/build-mcpb.mjs",
+    "setup:registry-auth": "node scripts/setup-registry-auth.mjs",
+    "publish:registry": "node scripts/publish-registry.mjs",
     "check": "npm run validate && npm test && npm run build:mcpb"
   },
   "publishConfig": {

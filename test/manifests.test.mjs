@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { buildMcpbBundle } from '../scripts/build-mcpb.mjs';
+import { generateRegistryAuthProof } from '../scripts/setup-registry-auth.mjs';
 import { validateAllManifests } from '../scripts/validate-manifests.mjs';
 import { buildCursorDeeplink, buildVSCodeDeeplink } from '../src/constants.js';
 
@@ -12,6 +13,19 @@ describe('Ecosystem manifests, deeplinks, and .mcpb bundle', () => {
   it('validates every LLM registry and plugin manifest', () => {
     const res = validateAllManifests();
     assert.equal(res.validated, 8);
+  });
+
+  it('generates a valid Ed25519 HTTP domain verification record for com.linearbits/linearbits', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-reg-auth-'));
+    const keyFile = path.join(tmpDir, 'key.pem');
+    try {
+      const first = generateRegistryAuthProof(keyFile);
+      assert.match(first.record, /^v=MCPv1; k=ed25519; p=[A-Za-z0-9+/=]{43,45}$/);
+      const second = generateRegistryAuthProof(keyFile);
+      assert.equal(second.record, first.record, 'existing key must be reused idempotently');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it('generates valid Cursor and VS Code one-click deeplinks', () => {
