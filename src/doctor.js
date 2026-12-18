@@ -33,13 +33,19 @@ export async function runDoctor({
       } catch {
         // Non-JSON response
       }
+      const list = Array.isArray(data?.tools) ? data.tools : [];
+      const dupes = findDuplicateNames(list);
       checks.push({
         name,
         url,
-        ok: res.ok && data !== null,
+        ok: res.ok && data !== null && (name !== 'MCP Server Card' || dupes.length === 0),
         status: res.status,
         cors: res.headers.get('access-control-allow-origin') || '',
-        summary: data ? summarizeProbe(name, data) : text.slice(0, 120),
+        summary: data
+          ? dupes.length > 0 && name === 'MCP Server Card'
+            ? `${summarizeProbe(name, data)} — duplicate tool(s): ${dupes.join(', ')}`
+            : summarizeProbe(name, data)
+          : text.slice(0, 120),
       });
       return data;
     } catch (err) {
@@ -153,13 +159,18 @@ export async function runDoctor({
         timeoutMs,
       );
       const listJson = await listRes.json().catch(() => null);
-      const count = Array.isArray(listJson?.result?.tools) ? listJson.result.tools.length : 0;
+      const toolList = Array.isArray(listJson?.result?.tools) ? listJson.result.tools : [];
+      const count = toolList.length;
+      const dupes = findDuplicateNames(toolList);
       checks.push({
         name: 'Authenticated tools/list',
         url: endpoint,
-        ok: listRes.ok && count > 0,
+        ok: listRes.ok && count > 0 && dupes.length === 0,
         status: listRes.status,
-        summary: `${count} tool(s) available`,
+        summary:
+          dupes.length > 0
+            ? `${count} tool(s) available — duplicate tool(s): ${dupes.join(', ')}`
+            : `${count} tool(s) available`,
       });
     } catch (err) {
       checks.push({
@@ -186,6 +197,18 @@ export async function runDoctor({
     ok: checks.every((c) => c.ok),
     checks,
   };
+}
+
+function findDuplicateNames(items) {
+  const seen = new Set();
+  const dupes = new Set();
+  for (const item of items) {
+    const name = item?.name;
+    if (!name) continue;
+    if (seen.has(name)) dupes.add(name);
+    else seen.add(name);
+  }
+  return [...dupes];
 }
 
 function summarizeProbe(name, data) {
