@@ -31,23 +31,30 @@ function main() {
   }
 
   const privHex = readRawPrivateHex(keyPath);
-  execFileSync('mcp-publisher', ['login', 'http', `--domain=${domain}`, `--private-key=${privHex}`], {
-    cwd: ROOT,
-    stdio: 'inherit',
-  });
-
-  if (!remoteOnly) {
-    execFileSync('mcp-publisher', ['publish'], { cwd: ROOT, stdio: 'inherit' });
-    return;
-  }
-
-  // Publish only the remote Streamable HTTP entry when @linearbits/mcp is not yet on npm.
-  const full = JSON.parse(fs.readFileSync(path.join(ROOT, 'server.json'), 'utf8'));
-  const { packages: _omit, ...remoteManifest } = full;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-pub-'));
   try {
-    fs.writeFileSync(path.join(tmpDir, 'server.json'), JSON.stringify(remoteManifest, null, 2) + '\n');
-    execFileSync('mcp-publisher', ['publish'], { cwd: tmpDir, stdio: 'inherit' });
+    fs.chmodSync(tmpDir, 0o700);
+    const hexKeyPath = path.join(tmpDir, 'key.hex');
+    fs.writeFileSync(hexKeyPath, privHex, { mode: 0o600 });
+    execFileSync('mcp-publisher', ['login', 'http', `-domain=${domain}`, `-private-key-file=${hexKeyPath}`], {
+      cwd: ROOT,
+      stdio: 'inherit',
+    });
+
+    const publishArgs = ['publish'];
+    if (process.argv.includes('--skip-existing')) publishArgs.push('--skip-existing');
+
+    if (!remoteOnly) {
+      execFileSync('mcp-publisher', publishArgs, { cwd: ROOT, stdio: 'inherit' });
+      return;
+    }
+
+    // Publish only the remote Streamable HTTP entry when @linearbits/mcp is not yet on npm.
+    const full = JSON.parse(fs.readFileSync(path.join(ROOT, 'server.json'), 'utf8'));
+    const { packages: _omit, ...remoteManifest } = full;
+    const remoteFile = path.join(tmpDir, 'server.json');
+    fs.writeFileSync(remoteFile, JSON.stringify(remoteManifest, null, 2) + '\n');
+    execFileSync('mcp-publisher', [...publishArgs, remoteFile], { cwd: ROOT, stdio: 'inherit' });
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
