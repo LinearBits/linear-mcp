@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+inheritance: false
+
+reviews:
+  high_level_summary: false
+  path_filters:
+    - '!**/node_modules/**'
+    - '!**/dist/**'
+    - '!package-lock.json'
+
+  path_instructions:
+    - path: 'src/**'
+      instructions: |
+        Maintain zero runtime dependencies, validate OAuth 2.1 / PKCE / redirect
+        URLs strictly, and never print bearer tokens or client secrets.
