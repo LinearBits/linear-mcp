@@ -13,12 +13,21 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+      - name: Tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${version}."
+            exit 1
+          fi
       - run: npm run check
       - name: Upload linearbits.mcpb to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -35,5 +44,5 @@ jobs:
           if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
             npm publish --provenance --access public
           else
-            echo "NPM_TOKEN secret is not set; skipping npm publish."
+            echo "::warning::NPM_TOKEN secret is not set; @linearbits/mcp was not published to npm."
           fi

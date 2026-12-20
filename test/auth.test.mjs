@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -11,6 +13,7 @@ import {
   discoverOAuthMetadata,
   getStoredAuth,
   loginWithOAuth,
+  openerCommand,
   refreshAccessToken,
   resolveAccessToken,
   writeTokenStore,
@@ -233,3 +236,132 @@ describe('OAuth 2.1 PKCE + DCR client flow', () => {
   });
 });
 
+
+function storedRecord(overrides = {}) {
+  return {
+    clientId: 'c1',
+    tokenEndpoint: 'https://linearbits.com/api/oauth/token',
+    accessToken: 'stale',
+    refreshToken: 'r1',
+    expiresAt: Date.now() - 1000,
+    ...overrides,
+  };
+}
+
+async function withStore(record, run) {
+  const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-store-'));
+  const mcpUrl = 'https://linearbits.com/api/mcp';
+  try {
+    writeTokenStore({ [mcpUrl]: record }, configDir);
+    await run({ configDir, mcpUrl });
+  } finally {
+    fs.rmSync(configDir, { recursive: true, force: true });
+  }
+}
+
+describe('token refresh failures', () => {
+  it('reports an unavailable token endpoint instead of opening a browser login', async () => {
+    await withStore(storedRecord(), async ({ configDir, mcpUrl }) => {
+      for (const status of [429, 503]) {
+        await assert.rejects(
+          resolveAccessToken({
+            mcpUrl,
+            env: {},
+            configDir,
+            fetchImpl: async () => new Response('busy', { status }),
+            openUrl: () => assert.fail('must not open a browser'),
+          }),
+          new RegExp(`HTTP ${status}`),
+        );
+      }
+      assert.equal(getStoredAuth(mcpUrl, configDir).refreshToken, 'r1');
+    });
+  });
+
+  it('adopts the token a sibling process saved while this refresh lost the rotation race', async () => {
+    await withStore(storedRecord(), async ({ configDir, mcpUrl }) => {
+      const resolved = await resolveAccessToken({
+        mcpUrl,
+        env: {},
+        configDir,
+        fetchImpl: async () => {
+          const winner = storedRecord({ accessToken: 'fresh', expiresAt: Date.now() + 60_000 });
+          writeTokenStore({ [mcpUrl]: winner }, configDir);
+          return new Response('{"error":"invalid_grant"}', { status: 400 });
+        },
+        openUrl: () => assert.fail('must not open a browser'),
+      });
+      assert.equal(resolved.token, 'fresh');
+    });
+  });
+});
+
+describe('browser opener', () => {
+  it('passes the URL as one argument and never through a shell', () => {
+    const url = 'https://linearbits.com/connect?client_id=a&state=b&code_challenge=c';
+    for (const platform of ['darwin', 'win32', 'linux']) {
+      const { command, args } = openerCommand(platform, url);
+      assert.notEqual(command, 'cmd');
+      assert.equal(args.at(-1), url);
+    }
+  });
+
+  it('survives a machine with no browser opener', () => {
+    const authUrl = new URL('../src/auth.js', import.meta.url).href;
+    const out = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { openBrowser } from ${JSON.stringify(authUrl)};
+         openBrowser('https://example.com', 'linux');
+         setTimeout(() => console.log('alive'), 200);`,
+      ],
+      { env: { PATH: '/nonexistent' }, encoding: 'utf8' },
+    );
+    assert.equal(out.trim(), 'alive');
+  });
+});
+
+describe('login callback server', () => {
+  it('finishes login while a browser holds a preconnected idle socket open', async () => {
+    const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-idle-'));
+    let idle;
+    try {
+      const started = Date.now();
+      const record = await loginWithOAuth({
+        mcpUrl: 'https://linearbits.com/api/mcp',
+        configDir,
+        logger: () => {},
+        fetchImpl: async (url) => {
+          const u = String(url);
+          if (u.includes('/.well-known/oauth-protected-resource')) return new Response('', { status: 404 });
+          if (u.includes('/.well-known/')) {
+            return Response.json({
+              authorization_endpoint: 'https://linearbits.com/connect',
+              token_endpoint: 'https://linearbits.com/token',
+              registration_endpoint: 'https://linearbits.com/register',
+            });
+          }
+          if (u.endsWith('/register')) return Response.json({ client_id: 'c1' });
+          return Response.json({ access_token: 'a1', expires_in: 3600 });
+        },
+        openUrl: (target) => {
+          const authorize = new URL(target);
+          const redirect = new URL(authorize.searchParams.get('redirect_uri'));
+          idle = net.connect(Number(redirect.port), '127.0.0.1', () => {
+            redirect.searchParams.set('state', authorize.searchParams.get('state'));
+            redirect.searchParams.set('code', 'x');
+            fetch(redirect).catch(() => {});
+          });
+          idle.on('error', () => {});
+        },
+      });
+      assert.equal(record.accessToken, 'a1');
+      assert.ok(Date.now() - started < 3000);
+    } finally {
+      idle?.destroy();
+      fs.rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+});

@@ -168,9 +168,15 @@ async function main() {
         return;
       }
       for (const r of results) {
+        if (r.error) {
+          process.stderr.write(`Skipped ${r.label} -> ${r.path}: ${r.error}\n`);
+          process.exitCode = 1;
+          continue;
+        }
         const prefix = r.dryRun ? '[dry-run] Would configure' : 'Configured';
         process.stdout.write(`${prefix} ${r.label} -> ${r.path}\n`);
       }
+      if (!results.some((r) => r.updated)) return;
       process.stdout.write(
         `\nNext steps:\n` +
           `  • Restart your editor/assistant to load the LinearBits MCP server.\n` +

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PACKAGE_VERSION } from '../src/constants.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -15,6 +16,7 @@ export function validateAllManifests() {
   const pkg = readJson('package.json');
   const version = pkg.version;
   assert.match(version, /^\d+\.\d+\.\d+/);
+  assert.equal(PACKAGE_VERSION, version, 'src/constants.js PACKAGE_VERSION must match package.json');
   assert.equal(pkg.name, '@linearbits/mcp');
   assert.equal(pkg.mcpName, 'com.linearbits/linearbits');
 

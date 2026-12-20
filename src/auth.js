@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { writeFileAtomic } from './atomicFile.js';
 import { DEFAULT_OAUTH_SCOPES, PACKAGE_VERSION, normalizeMcpUrl } from './constants.js';
 
 export function defaultConfigDir(env = process.env) {
@@ -34,15 +35,7 @@ export function readTokenStore(configDir = defaultConfigDir()) {
 
 export function writeTokenStore(data, configDir = defaultConfigDir()) {
   fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
-  const file = tokenStorePath(configDir);
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  try {
-    fs.chmodSync(file, 0o600);
-  } catch {
-    // Ignore on filesystems without POSIX chmod (e.g. Windows).
-  }
+  writeFileAtomic(tokenStorePath(configDir), JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
 }
 
 export function clearStoredAuth(mcpUrl, configDir = defaultConfigDir()) {
@@ -168,17 +161,23 @@ export async function discoverOAuthMetadata(
   };
 }
 
-export function openBrowser(targetUrl) {
+/** The program that opens a URL. Never a shell: `cmd /c start` splits the URL at its first `&`. */
+export function openerCommand(platform, targetUrl) {
+  if (platform === 'darwin') return { command: 'open', args: [targetUrl] };
+  if (platform === 'win32') {
+    return { command: 'rundll32', args: ['url.dll,FileProtocolHandler', targetUrl] };
+  }
+  return { command: 'xdg-open', args: [targetUrl] };
+}
+
+export function openBrowser(targetUrl, platform = process.platform) {
+  const { command, args } = openerCommand(platform, targetUrl);
   try {
-    if (process.platform === 'darwin') {
-      spawn('open', [targetUrl], { stdio: 'ignore', detached: true }).unref();
-      return true;
-    }
-    if (process.platform === 'win32') {
-      spawn('cmd', ['/c', 'start', '', targetUrl], { stdio: 'ignore', detached: true }).unref();
-      return true;
-    }
-    spawn('xdg-open', [targetUrl], { stdio: 'ignore', detached: true }).unref();
+    const child = spawn(command, args, { stdio: 'ignore', detached: true });
+    // A missing opener (headless Linux, containers) is reported here, not thrown.
+    // The URL is already printed, so the user can still open it by hand.
+    child.on('error', () => {});
+    child.unref();
     return true;
   } catch {
     return false;
@@ -211,6 +210,11 @@ export async function refreshAccessToken({
     },
     timeoutMs,
   );
+  if (res.status === 408 || res.status === 429 || res.status >= 500) {
+    throw new Error(
+      `LinearBits token refresh is temporarily unavailable (HTTP ${res.status}). Try again shortly.`,
+    );
+  }
   if (!res.ok) {
     return null;
   }
@@ -229,6 +233,22 @@ export async function refreshAccessToken({
   };
   saveStoredAuth(mcpUrl, next, configDir);
   return next;
+}
+
+const CALLBACK_CLOSE_GRACE_MS = 250;
+
+// A browser can hold a preconnected socket open without sending a request,
+// which would keep close() waiting after the tokens are already saved.
+async function closeCallbackServer(server) {
+  const force = setTimeout(() => server.closeAllConnections(), CALLBACK_CLOSE_GRACE_MS);
+  try {
+    await new Promise((resolve) => {
+      server.close(() => resolve());
+      server.closeIdleConnections();
+    });
+  } finally {
+    clearTimeout(force);
+  }
 }
 
 export async function loginWithOAuth({
@@ -261,6 +281,7 @@ export async function loginWithOAuth({
   });
 
   const callbackServer = http.createServer((req, res) => {
+    res.setHeader('Connection', 'close');
     const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
     if (reqUrl.pathname !== '/callback') {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -391,7 +412,7 @@ export async function loginWithOAuth({
     return record;
   } finally {
     clearTimeout(timer);
-    await new Promise((resolve) => callbackServer.close(() => resolve()));
+    await closeCallbackServer(callbackServer);
   }
 }
 
@@ -427,6 +448,16 @@ export async function resolveAccessToken({
     });
     if (refreshed?.accessToken) {
       return { token: refreshed.accessToken, kind: 'oauth', record: refreshed };
+    }
+    // Refresh tokens rotate: another bridge process may have spent this one and
+    // saved its successor while our request was in flight.
+    const latest = getStoredAuth(endpoint, configDir);
+    if (
+      latest?.accessToken &&
+      latest.accessToken !== stored.accessToken &&
+      (!latest.expiresAt || Date.now() + expirySkewMs < latest.expiresAt)
+    ) {
+      return { token: latest.accessToken, kind: 'oauth', record: latest };
     }
   }
 

@@ -60,7 +60,7 @@ export async function runDoctor({
     }
   };
 
-  await probeJson('OAuth Protected Resource', `${origin}/.well-known/oauth-protected-resource/api/mcp`);
+  await probeJson('OAuth Protected Resource', `${origin}/.well-known/oauth-protected-resource${new URL(endpoint).pathname}`);
   await probeJson('OAuth Authorization Server', `${origin}/.well-known/oauth-authorization-server`);
   await probeJson('OpenID Discovery Alias', `${origin}/.well-known/openid-configuration`);
   await probeJson('MCP Server Card', `${origin}/.well-known/mcp/server-card.json`);
@@ -97,17 +97,31 @@ export async function runDoctor({
   }
 
   // Optional authenticated handshake + tools/list if a token is available locally
-  const auth = await resolveAccessToken({
-    mcpUrl: endpoint,
-    token,
-    env,
-    configDir,
-    interactive: false,
-    fetchImpl,
-    timeoutMs,
-  });
+  let auth = null;
+  let authError = '';
+  try {
+    auth = await resolveAccessToken({
+      mcpUrl: endpoint,
+      token,
+      env,
+      configDir,
+      interactive: false,
+      fetchImpl,
+      timeoutMs,
+    });
+  } catch (err) {
+    authError = err instanceof Error ? err.message : String(err);
+  }
 
-  if (auth?.token) {
+  if (authError) {
+    checks.push({
+      name: 'Local Credentials',
+      url: endpoint,
+      ok: false,
+      status: 0,
+      summary: authError,
+    });
+  } else if (auth?.token) {
     try {
       const initRes = await fetchWithTimeout(
         fetchImpl,

@@ -231,9 +231,24 @@ export class StdioHttpBridge {
     try {
       parsed = JSON.parse(rawLine);
     } catch {
+      this.emitError(null, -32700, 'Parse error');
       return;
     }
-    const isNotification = parsed.id === undefined;
+    if (parsed === null || typeof parsed !== 'object' || (Array.isArray(parsed) && !parsed.length)) {
+      this.emitError(null, -32600, 'Invalid Request');
+      return;
+    }
+    // Ids still owed a reply. Notifications and the client's own responses owe none.
+    const awaiting = new Set(
+      (Array.isArray(parsed) ? parsed : [parsed])
+        .filter((msg) => msg?.method !== undefined && msg.id !== undefined)
+        .map((msg) => msg.id),
+    );
+    const expectsReply = awaiting.size > 0;
+    const failAwaiting = (message) => {
+      for (const id of awaiting) this.emitError(id, -32000, message);
+      awaiting.clear();
+    };
 
     const dispatchOnce = async (token) => {
       const timeoutMs = Number(this.timeoutMs);
@@ -315,6 +330,7 @@ export class StdioHttpBridge {
 
       const { res, touchTimeout, raceTimeout } = attempt;
       if (res.status === 202 || res.status === 204) {
+        failAwaiting(`LinearBits MCP returned HTTP ${res.status} without a response`);
         return;
       }
 
@@ -345,8 +361,12 @@ export class StdioHttpBridge {
                 const chunk = buffer.slice(0, boundary + 2);
                 buffer = buffer.slice(boundary + 2);
                 for (const payload of parseSseEvents(chunk)) {
-                  this.observeResponse(parsed, payload);
-                  this.onOutput(payload);
+                  this.relay(parsed, payload, awaiting);
+                }
+                // The server may hold the stream open after its final response.
+                if (expectsReply && awaiting.size === 0) {
+                  reader.cancel().catch(() => {});
+                  return;
                 }
               }
             }
@@ -356,22 +376,21 @@ export class StdioHttpBridge {
           }
           appendDecoded(decoder.decode(), true);
           for (const payload of parseSseEvents(buffer)) {
-            this.observeResponse(parsed, payload);
-            this.onOutput(payload);
+            this.relay(parsed, payload, awaiting);
           }
-          return;
+        } else {
+          const text = await raceTimeout(res.text());
+          for (const payload of parseSseEvents(text)) {
+            this.relay(parsed, payload, awaiting);
+          }
         }
-        const text = await raceTimeout(res.text());
-        for (const payload of parseSseEvents(text)) {
-          this.observeResponse(parsed, payload);
-          this.onOutput(payload);
-        }
+        failAwaiting('LinearBits MCP closed the stream without a response');
         return;
       }
 
       const text = await raceTimeout(res.text());
       if (!res.ok) {
-        if (!isNotification) {
+        if (expectsReply) {
           let message = `LinearBits MCP HTTP ${res.status}`;
           try {
             const errJson = JSON.parse(text);
@@ -380,52 +399,51 @@ export class StdioHttpBridge {
           } catch {
             if (text.trim()) message = `${message}: ${text.trim().slice(0, 200)}`;
           }
-          this.onOutput(
-            JSON.stringify({
-              jsonrpc: '2.0',
-              id: parsed.id,
-              error: { code: -32000, message },
-            }),
-          );
+          failAwaiting(message);
         }
         return;
       }
 
       const trimmed = text.trim();
       if (trimmed) {
-        this.observeResponse(parsed, trimmed);
-        this.onOutput(trimmed);
+        this.relay(parsed, trimmed, awaiting);
       }
+      failAwaiting('LinearBits MCP returned no response to this request');
     } catch (err) {
-      if (!isNotification) {
-        this.onOutput(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            id: parsed.id,
-            error: {
-              code: -32000,
-              message: err instanceof Error ? err.message : String(err),
-            },
-          }),
-        );
+      const message = err instanceof Error ? err.message : String(err);
+      if (awaiting.size > 0) {
+        failAwaiting(message);
       } else {
-        this.logger(`[linearbits-mcp] notification error: ${err instanceof Error ? err.message : err}`);
+        this.logger(`[linearbits-mcp] ${expectsReply ? 'stream' : 'notification'} error: ${message}`);
       }
     } finally {
       attempt?.clearAttemptTimeout();
     }
   }
 
-  observeResponse(req, payloadText) {
-    if (req?.method !== 'initialize') return;
+  emitError(id, code, message) {
+    this.onOutput(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }));
+  }
+
+  /**
+   * Write one server payload as one stdio line (stdio framing is newline
+   * delimited, HTTP bodies may be pretty-printed) and mark what it answers.
+   */
+  relay(req, payloadText, awaiting) {
+    let payload;
     try {
-      const msg = JSON.parse(payloadText);
-      if (msg?.result?.protocolVersion) {
-        this.protocolVersion = String(msg.result.protocolVersion);
-      }
+      payload = JSON.parse(payloadText);
     } catch {
-      // Ignore non-JSON payloads.
+      this.logger('[linearbits-mcp] dropped a server payload that is not JSON');
+      return;
     }
+    for (const msg of Array.isArray(payload) ? payload : [payload]) {
+      if (msg?.method === undefined) awaiting.delete(msg?.id);
+    }
+    if (req?.method === 'initialize' && payload?.result?.protocolVersion) {
+      this.protocolVersion = String(payload.result.protocolVersion);
+    }
+    this.onOutput(JSON.stringify(payload));
   }
 
   start(input = process.stdin) {
@@ -434,7 +452,11 @@ export class StdioHttpBridge {
     rl.on('line', (line) => {
       const trimmed = line.trim();
       if (!trimmed) return;
-      const task = this.sendRequest(trimmed).finally(() => pending.delete(task));
+      const task = this.sendRequest(trimmed)
+        .catch((err) => {
+          this.logger(`[linearbits-mcp] ${err instanceof Error ? err.message : err}`);
+        })
+        .finally(() => pending.delete(task));
       pending.add(task);
     });
     return new Promise((resolve) => {

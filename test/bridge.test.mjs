@@ -88,7 +88,6 @@ describe('StdioHttpBridge and doctor', () => {
     assert.equal(outputs.length, 2, 'second CRLF event flushed incrementally before stream close');
     assert.equal(outputs[1].id, 42);
 
-    streamController.close();
     await reqDone;
     assert.equal(outputs.length, 2);
   });
@@ -444,3 +443,127 @@ describe('StdioHttpBridge and doctor', () => {
   });
 });
 
+
+function bridgeReturning(makeResponse, options = {}) {
+  const lines = [];
+  const bridge = new StdioHttpBridge({
+    mcpUrl: 'https://linearbits.com/api/mcp',
+    token: 'pat',
+    timeoutMs: 200,
+    fetchImpl: async () => makeResponse(),
+    onOutput: (line) => lines.push(line),
+    logger: () => {},
+    ...options,
+  });
+  return { bridge, lines };
+}
+
+const SSE = { headers: { 'Content-Type': 'text/event-stream' } };
+const REQUEST = JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list' });
+
+describe('every stdio request gets exactly one reply', () => {
+  it('reports an error when the server ends without answering', async () => {
+    for (const makeResponse of [
+      () => new Response(': ping\n\n', SSE),
+      () => new Response(null, { status: 202 }),
+      () => new Response('', { status: 200 }),
+    ]) {
+      const { bridge, lines } = bridgeReturning(makeResponse);
+      await bridge.sendRequest(REQUEST);
+      assert.equal(lines.length, 1);
+      const reply = JSON.parse(lines[0]);
+      assert.equal(reply.id, 7);
+      assert.equal(reply.error.code, -32000);
+    }
+  });
+
+  it('stops at the answer when the server holds the stream open', async () => {
+    const { bridge, lines } = bridgeReturning(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(new TextEncoder().encode('data: {"jsonrpc":"2.0","id":7,"result":{}}\n\n'));
+            },
+          }),
+          SSE,
+        ),
+    );
+    await bridge.sendRequest(REQUEST);
+    assert.deepEqual(lines.map(JSON.parse), [{ jsonrpc: '2.0', id: 7, result: {} }]);
+  });
+
+  it('stays silent for notifications and for client responses', async () => {
+    const { bridge, lines } = bridgeReturning(() => new Response(null, { status: 202 }));
+    await bridge.sendRequest('{"jsonrpc":"2.0","method":"notifications/initialized"}');
+    await bridge.sendRequest('{"jsonrpc":"2.0","id":3,"result":{}}');
+    assert.deepEqual(lines, []);
+  });
+
+  it('answers each request of a batch', async () => {
+    const { bridge, lines } = bridgeReturning(() =>
+      Response.json([{ jsonrpc: '2.0', id: 1, result: {} }]),
+    );
+    await bridge.sendRequest(
+      '[{"jsonrpc":"2.0","id":1,"method":"a"},{"jsonrpc":"2.0","id":2,"method":"b"}]',
+    );
+    assert.equal(lines.length, 2);
+    assert.equal(JSON.parse(lines[1]).id, 2);
+  });
+});
+
+describe('stdio framing', () => {
+  it('rejects malformed input without stopping the bridge', async () => {
+    const { bridge, lines } = bridgeReturning(() =>
+      Response.json({ jsonrpc: '2.0', id: 7, result: {} }),
+    );
+    const input = new PassThrough();
+    const done = bridge.start(input);
+    input.end(`{oops\nnull\n[]\n${REQUEST}\n`);
+    await done;
+    const codes = lines.map((l) => JSON.parse(l).error?.code);
+    assert.deepEqual(codes, [-32700, -32600, -32600, undefined]);
+  });
+
+  it('writes a pretty-printed body as one line', async () => {
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 7, result: { a: 1 } }, null, 2);
+    const { bridge, lines } = bridgeReturning(
+      () => new Response(body, { headers: { 'Content-Type': 'application/json' } }),
+    );
+    await bridge.sendRequest(REQUEST);
+    assert.equal(lines.length, 1);
+    assert.ok(!lines[0].includes('\n'));
+  });
+});
+
+describe('doctor', () => {
+  it('reports a failed refresh as a check and keeps the others', async () => {
+    const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-doctor-'));
+    try {
+      writeTokenStore(
+        {
+          'https://linearbits.com/api/mcp': {
+            clientId: 'c',
+            tokenEndpoint: 'https://linearbits.com/token',
+            accessToken: 'old',
+            refreshToken: 'r',
+            expiresAt: 1,
+          },
+        },
+        configDir,
+      );
+      const report = await runDoctor({
+        mcpUrl: 'https://linearbits.com/api/mcp',
+        env: {},
+        configDir,
+        fetchImpl: async () => new Response('down', { status: 503 }),
+      });
+      const local = report.checks.find((c) => c.name === 'Local Credentials');
+      assert.equal(local.ok, false);
+      assert.match(local.summary, /HTTP 503/);
+      assert.ok(report.checks.length > 1);
+    } finally {
+      fs.rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+});

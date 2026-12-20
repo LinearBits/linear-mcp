@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { writeFileAtomic } from './atomicFile.js';
 import { DEFAULT_MCP_URL, normalizeMcpUrl } from './constants.js';
 
 function claudeDesktopConfigPath(platform, home, env) {
@@ -272,7 +273,7 @@ export function installForClient(
     const next = upsertTomlServerSection(existing, section);
     if (!dryRun) {
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, next, 'utf8');
+      writeFileAtomic(filePath, next);
     }
     return { client: client.id, label: client.label, path: filePath, updated: true, dryRun };
   }
@@ -302,7 +303,7 @@ export function installForClient(
 
   if (!dryRun) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify(doc, null, 2) + '\n', 'utf8');
+    writeFileAtomic(filePath, JSON.stringify(doc, null, 2) + '\n');
   }
 
   return { client: client.id, label: client.label, path: filePath, updated: true, dryRun };
@@ -336,6 +337,20 @@ export function installClients({
     selected = defs.filter((d) => fs.existsSync(d.configPath) || fs.existsSync(d.detectDir));
   }
 
-  return selected.map((client) => installForClient(client, { mcpUrl, token, dryRun }));
+  // One unreadable config must not stop the others or hide what was already written.
+  return selected.map((client) => {
+    try {
+      return installForClient(client, { mcpUrl, token, dryRun });
+    } catch (err) {
+      return {
+        client: client.id,
+        label: client.label,
+        path: client.configPath,
+        updated: false,
+        dryRun,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  });
 }
 

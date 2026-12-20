@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { writeFileAtomic } from '../src/atomicFile.js';
 import { getClientDefinitions, installClients, upsertTomlServerSection } from '../src/clients.js';
 
 describe('Universal LLM client config installer', () => {
@@ -78,3 +79,48 @@ describe('Universal LLM client config installer', () => {
   });
 });
 
+
+describe('client config writes', () => {
+  it('configures the remaining clients when one config cannot be parsed', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-partial-'));
+    try {
+      const options = { platform: 'darwin', home, env: {} };
+      const broken = getClientDefinitions(options).filter((d) => d.format !== 'toml')[1];
+      fs.mkdirSync(path.dirname(broken.configPath), { recursive: true });
+      fs.writeFileSync(broken.configPath, '{ // comment\n}');
+      const results = installClients({ ...options, all: true });
+      assert.deepEqual(
+        results.filter((r) => r.error).map((r) => r.client),
+        [broken.id],
+      );
+      assert.ok(results.filter((r) => r.updated).every((r) => fs.existsSync(r.path)));
+      assert.equal(fs.readFileSync(broken.configPath, 'utf8'), '{ // comment\n}');
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('creates private files, keeps an existing mode, and writes through symlinks', {
+    skip: process.platform === 'win32' && 'POSIX modes only',
+  }, () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-atomic-'));
+    try {
+      const mode = (f) => fs.statSync(f).mode & 0o777;
+      const fresh = path.join(dir, 'fresh.json');
+      writeFileAtomic(fresh, 'a');
+      assert.equal(mode(fresh), 0o600);
+      const real = path.join(dir, 'real.json');
+      fs.writeFileSync(real, 'old');
+      fs.chmodSync(real, 0o644);
+      const link = path.join(dir, 'link.json');
+      fs.symlinkSync(real, link);
+      writeFileAtomic(link, 'new');
+      assert.ok(fs.lstatSync(link).isSymbolicLink());
+      assert.equal(fs.readFileSync(real, 'utf8'), 'new');
+      assert.equal(mode(real), 0o644);
+      assert.deepEqual(fs.readdirSync(dir).sort(), ['fresh.json', 'link.json', 'real.json']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
