@@ -217,11 +217,12 @@ Run each command as `node bin/linearbits-mcp.js <command>` from your clone.
 | Command | Description | Options |
 | --- | --- | --- |
 | `serve` (default) | Run the stdio ↔ Streamable HTTP bridge | `--token`, `--config-dir` |
-| `install [client...]` | Add LinearBits to detected or named clients | `--all`, `--client`, `--dry-run`, `--token` |
+| `install [client...]` | Add LinearBits to detected or named clients | `--all`, `--client`, `--local`, `--dry-run`, `--token` |
+| `uninstall [client...]` | Remove the `linearbits` entry from client configs | `--all`, `--client`, `--dry-run` |
 | `login` | Sign in through your browser | `--scopes`, `--config-dir` |
-| `logout` | Remove the sign-in stored on this computer | `--config-dir` |
-| `status` | Show the endpoint, whether a token is set, and the granted scopes | `--json`, `--token`, `--config-dir` |
-| `doctor` | Check OAuth metadata, the server card and, if you are signed in, live `initialize` and `tools/list` calls | `--json`, `--token`, `--config-dir` |
+| `logout` | Revoke the server grant and delete stored sign-in | `--local-only`, `--config-dir` |
+| `status` | Show the endpoint, token state, scopes and expiry | `--json`, `--token`, `--config-dir` |
+| `doctor` | Check OAuth metadata, server card, CORS preflight and, if signed in, live `initialize` and `tools/list` | `--json`, `--token`, `--config-dir` |
 | `deeplinks` | Print one-click install links for Cursor and VS Code | |
 | `help` | Print usage | |
 
@@ -273,7 +274,7 @@ Approving a match with `decide_match` spends one AI Apply credit. `save_job` onl
 - Bearer-only transport: cookies are never accepted on `/api/mcp`.
 - Hidden judge test suites are never exposed. `get_problem` and `get_problem_solutions` return reference solutions in the languages your plan includes.
 - Tool calls, resource reads and prompt fetches are recorded in your personal MCP Audit Log, without their arguments or results. A failed call also stores a short error message.
-- `logout` deletes the tokens on your computer. To revoke an assistant or token on the server, use [Profile → Integrations](https://linearbits.com/profile#integrations).
+- `logout` revokes the OAuth grant via the server's RFC 7009 endpoint when reachable and deletes the local tokens (pass `--local-only` to skip the network call). You can also revoke any assistant or token under [Profile → Integrations](https://linearbits.com/profile#integrations).
 
 ## Troubleshooting
 

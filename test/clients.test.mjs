@@ -4,7 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { writeFileAtomic } from '../src/atomicFile.js';
-import { getClientDefinitions, installClients, upsertTomlServerSection } from '../src/clients.js';
+import {
+  getClientDefinitions,
+  installClients,
+  removeTomlServerSection,
+  uninstallClients,
+  upsertTomlServerSection,
+} from '../src/clients.js';
 
 describe('Universal LLM client config installer', () => {
   it('installs non-destructively across all 11 supported clients (JSON & TOML)', () => {
@@ -121,6 +127,78 @@ describe('client config writes', () => {
       assert.deepEqual(fs.readdirSync(dir).sort(), ['fresh.json', 'link.json', 'real.json']);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('uses Windows APPDATA for Zed, supports local bridge entries, deduplicates targets, and uninstalls cleanly', () => {
+    const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-uninstall-'));
+    try {
+      const winZed = getClientDefinitions({
+        platform: 'win32',
+        home: fakeHome,
+        env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' },
+      }).find((d) => d.id === 'zed');
+      assert.ok(winZed.configPath.includes('Zed'));
+      assert.ok(winZed.configPath.includes('AppData'));
+
+      const opts = { platform: 'darwin', home: fakeHome, env: {} };
+      const localBridge = { command: '/usr/local/bin/node', args: ['/opt/linear-mcp/bin/linearbits-mcp.js'] };
+      const installed = installClients({
+        ...opts,
+        targets: ['claude-desktop', 'cursor', 'cursor', 'zed', 'codex'],
+        localBridge,
+      });
+      assert.equal(installed.length, 4);
+
+      const desktopCfg = JSON.parse(
+        fs.readFileSync(
+          path.join(fakeHome, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json'),
+          'utf8',
+        ),
+      );
+      assert.equal(desktopCfg.mcpServers.linearbits.command, '/usr/local/bin/node');
+      assert.deepEqual(desktopCfg.mcpServers.linearbits.args, ['/opt/linear-mcp/bin/linearbits-mcp.js']);
+
+      const zedCfg = JSON.parse(
+        fs.readFileSync(path.join(fakeHome, '.config', 'zed', 'settings.json'), 'utf8'),
+      );
+      assert.equal(zedCfg.context_servers.linearbits.command.path, '/usr/local/bin/node');
+
+      // Seed sibling entry in Cursor and subtable in Codex before uninstalling.
+      const cursorPath = path.join(fakeHome, '.cursor', 'mcp.json');
+      const cursorDoc = JSON.parse(fs.readFileSync(cursorPath, 'utf8'));
+      cursorDoc.mcpServers.keep = { url: 'https://keep.example/mcp' };
+      fs.writeFileSync(cursorPath, JSON.stringify(cursorDoc, null, 2));
+
+      const codexPath = path.join(fakeHome, '.codex', 'config.toml');
+      fs.writeFileSync(
+        codexPath,
+        'model = "gpt-5"\n\n[mcp_servers.linearbits] # comment\nurl = "https://linearbits.com/api/mcp"\n\n[mcp_servers.linearbits.http_headers]\nAuthorization = "Bearer old"\n\n[mcp_servers.keep]\nurl = "https://keep.example/mcp"\n',
+      );
+      const replaced = upsertTomlServerSection(
+        fs.readFileSync(codexPath, 'utf8'),
+        '[mcp_servers.linearbits]\nurl = "https://new.example/api/mcp"',
+      );
+      assert.equal(replaced.match(/\[mcp_servers\.linearbits/g).length, 1);
+      assert.ok(replaced.includes('[mcp_servers.keep]'));
+      assert.ok(!replaced.includes('http_headers'));
+
+      const removed = removeTomlServerSection(replaced);
+      assert.equal(removed.found, true);
+      assert.ok(removed.text.includes('model = "gpt-5"'));
+      assert.ok(removed.text.includes('[mcp_servers.keep]'));
+      assert.ok(!removed.text.includes('linearbits'));
+
+      const uninstallResults = uninstallClients({
+        ...opts,
+        targets: ['claude-desktop', 'cursor', 'zed', 'codex'],
+      });
+      assert.ok(uninstallResults.every((r) => r.removed));
+      assert.equal(JSON.parse(fs.readFileSync(cursorPath, 'utf8')).mcpServers.linearbits, undefined);
+      assert.equal(JSON.parse(fs.readFileSync(cursorPath, 'utf8')).mcpServers.keep.url, 'https://keep.example/mcp');
+      assert.ok(!fs.readFileSync(codexPath, 'utf8').includes('linearbits'));
+    } finally {
+      fs.rmSync(fakeHome, { recursive: true, force: true });
     }
   });
 });

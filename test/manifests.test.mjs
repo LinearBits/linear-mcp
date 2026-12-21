@@ -46,9 +46,10 @@ describe('Ecosystem manifests, deeplinks, and .mcpb bundle', () => {
     });
   });
 
-  it('builds a self-contained .mcpb ZIP bundle with manifest, icon, and runtime', () => {
+  it('builds a self-contained runnable .mcpb ZIP bundle with manifest, icon, and runtime', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcpb-test-'));
     const out = path.join(tmpDir, 'linearbits.mcpb');
+    const unpackDir = path.join(tmpDir, 'unpacked');
     try {
       const { size } = buildMcpbBundle(out);
       assert.ok(size > 1000);
@@ -56,13 +57,28 @@ describe('Ecosystem manifests, deeplinks, and .mcpb bundle', () => {
       for (const expected of ['manifest.json', 'icon.svg', 'bin/linearbits-mcp.js', 'src/bridge.js', 'src/auth.js']) {
         assert.ok(listing.includes(expected), `missing ${expected} in .mcpb archive`);
       }
+      fs.mkdirSync(unpackDir, { recursive: true });
+      execFileSync('unzip', ['-q', out, '-d', unpackDir]);
+      const ver = execFileSync(process.execPath, [path.join(unpackDir, 'bin', 'linearbits-mcp.js'), '--version'], {
+        encoding: 'utf8',
+      }).trim();
+      assert.match(ver, /^\d+\.\d+\.\d+/);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
   it('flags duplicate tool names in doctor checks', async () => {
-    const fakeFetch = async (url) => {
+    const fakeFetch = async (url, init = {}) => {
+      if (init.method === 'OPTIONS') {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            'access-control-allow-origin': '*',
+            'access-control-allow-headers': 'Authorization, Content-Type',
+          },
+        });
+      }
       if (url.endsWith('/server-card.json')) {
         return new Response(
           JSON.stringify({

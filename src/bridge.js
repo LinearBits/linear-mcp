@@ -3,6 +3,7 @@ import {
   defaultConfigDir,
   getStoredAuth,
   loginWithOAuth,
+  raceWithSignal,
   refreshAccessToken,
   resolveAccessToken,
 } from './auth.js';
@@ -10,6 +11,30 @@ import { PACKAGE_VERSION, normalizeMcpUrl } from './constants.js';
 
 export const DEFAULT_BRIDGE_TIMEOUT_MS = 30_000;
 export const DEFAULT_EXPIRY_SKEW_MS = 5_000;
+
+function encodeMcpNameHeader(name) {
+  return /^[\x20-\x7e]+$/.test(name)
+    ? name
+    : `=?base64?${Buffer.from(name, 'utf8').toString('base64')}?=`;
+}
+
+function extractMcpTargetName(parsedReq) {
+  switch (parsedReq?.method) {
+    case 'tools/call':
+    case 'prompts/get':
+      return typeof parsedReq.params?.name === 'string' ? parsedReq.params.name : '';
+    case 'resources/read':
+      return typeof parsedReq.params?.uri === 'string' ? parsedReq.params.uri : '';
+    case 'completion/complete': {
+      const ref = parsedReq.params?.ref;
+      if (typeof ref?.name === 'string' && ref.name) return ref.name;
+      if (typeof ref?.uri === 'string' && ref.uri) return ref.uri;
+      return '';
+    }
+    default:
+      return '';
+  }
+}
 
 /**
  * Parse a text/event-stream body into discrete JSON-RPC payloads.
@@ -28,7 +53,7 @@ export function parseSseEvents(rawText) {
     }
     if (line.startsWith(':')) continue;
     if (line.startsWith('data:')) {
-      dataLines.push(line.slice(5).trimStart());
+      dataLines.push(line.startsWith('data: ') ? line.slice(6) : line.slice(5));
     }
   }
   if (dataLines.length > 0) {
@@ -138,7 +163,7 @@ export class StdioHttpBridge {
         }
         if (!this.interactive) {
           throw new Error(
-            'LinearBits access token expired. Run `npx @linearbits/mcp login` or set LINEARBITS_MCP_TOKEN.',
+            'LinearBits access token expired. Run `linearbits-mcp login` or set LINEARBITS_MCP_TOKEN.',
           );
         }
         const fresh = await loginWithOAuth({
@@ -183,7 +208,7 @@ export class StdioHttpBridge {
       });
       if (!resolved?.token) {
         throw new Error(
-          'Not authenticated with LinearBits. Run `npx @linearbits/mcp login` or set LINEARBITS_MCP_TOKEN.',
+          'Not authenticated with LinearBits. Run `linearbits-mcp login` or set LINEARBITS_MCP_TOKEN.',
         );
       }
       if (generation === this.authGeneration) {
@@ -213,14 +238,9 @@ export class StdioHttpBridge {
     }
     if (version === '2026-07-28' && parsedReq?.method) {
       headers['Mcp-Method'] = parsedReq.method;
-      const targetName =
-        parsedReq.method === 'tools/call' || parsedReq.method === 'prompts/get'
-          ? parsedReq.params?.name
-          : parsedReq.method === 'resources/read'
-            ? parsedReq.params?.uri
-            : '';
+      const targetName = extractMcpTargetName(parsedReq);
       if (targetName) {
-        headers['Mcp-Name'] = targetName;
+        headers['Mcp-Name'] = encodeMcpNameHeader(targetName);
       }
     }
     return headers;
@@ -281,23 +301,8 @@ export class StdioHttpBridge {
           timer = null;
         }
       };
-      const raceTimeout = async (promise) => {
-        if (controller.signal.aborted) {
-          throw controller.signal.reason ?? makeTimeoutError();
-        }
-        let onAbort;
-        const abortPromise = new Promise((_, reject) => {
-          onAbort = () => reject(controller.signal.reason ?? makeTimeoutError());
-          controller.signal.addEventListener('abort', onAbort, { once: true });
-        });
-        const tracked = Promise.resolve().then(() => promise);
-        tracked.catch(() => {});
-        try {
-          return await Promise.race([tracked, abortPromise]);
-        } finally {
-          controller.signal.removeEventListener('abort', onAbort);
-        }
-      };
+      const raceTimeout = (promise) =>
+        raceWithSignal(promise, controller.signal, makeTimeoutError);
       touchTimeout();
       try {
         const res = await raceTimeout(
@@ -331,6 +336,22 @@ export class StdioHttpBridge {
       const { res, touchTimeout, raceTimeout } = attempt;
       if (res.status === 202 || res.status === 204) {
         failAwaiting(`LinearBits MCP returned HTTP ${res.status} without a response`);
+        return;
+      }
+
+      if (!res.ok) {
+        const errText = await raceTimeout(res.text());
+        if (expectsReply) {
+          let message = `LinearBits MCP HTTP ${res.status}`;
+          try {
+            const errJson = JSON.parse(errText);
+            if (errJson?.error?.message) message = errJson.error.message;
+            else if (errJson?.error && typeof errJson.error === 'string') message = errJson.error;
+          } catch {
+            if (errText.trim()) message = `${message}: ${errText.trim().slice(0, 200)}`;
+          }
+          failAwaiting(message);
+        }
         return;
       }
 
@@ -389,21 +410,6 @@ export class StdioHttpBridge {
       }
 
       const text = await raceTimeout(res.text());
-      if (!res.ok) {
-        if (expectsReply) {
-          let message = `LinearBits MCP HTTP ${res.status}`;
-          try {
-            const errJson = JSON.parse(text);
-            if (errJson?.error?.message) message = errJson.error.message;
-            else if (errJson?.error && typeof errJson.error === 'string') message = errJson.error;
-          } catch {
-            if (text.trim()) message = `${message}: ${text.trim().slice(0, 200)}`;
-          }
-          failAwaiting(message);
-        }
-        return;
-      }
-
       const trimmed = text.trim();
       if (trimmed) {
         this.relay(parsed, trimmed, awaiting);
@@ -461,7 +467,7 @@ export class StdioHttpBridge {
     });
     return new Promise((resolve) => {
       rl.on('close', () => {
-        Promise.allSettled([...pending]).then(() => resolve());
+        Promise.allSettled(pending).then(() => resolve());
       });
     });
   }

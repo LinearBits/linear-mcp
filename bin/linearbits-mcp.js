@@ -1,12 +1,13 @@
 #!/usr/bin/env node
+import { fileURLToPath } from 'node:url';
 import {
-  clearStoredAuth,
   defaultConfigDir,
   getStoredAuth,
   loginWithOAuth,
+  revokeStoredAuth,
 } from '../src/auth.js';
 import { StdioHttpBridge } from '../src/bridge.js';
-import { getClientDefinitions, installClients } from '../src/clients.js';
+import { getClientDefinitions, installClients, uninstallClients } from '../src/clients.js';
 import {
   DEFAULT_MCP_URL,
   DEFAULT_OAUTH_SCOPES,
@@ -17,6 +18,10 @@ import {
   normalizeMcpUrl,
 } from '../src/constants.js';
 import { runDoctor } from '../src/doctor.js';
+
+const BIN_PATH = fileURLToPath(import.meta.url);
+const VALUE_FLAGS = new Set(['url', 'token', 'scopes', 'client', 'config-dir']);
+const BOOL_FLAGS = new Set(['all', 'dry-run', 'json', 'local', 'local-only', 'help', 'version']);
 
 function parseArgs(argv) {
   const args = [];
@@ -29,26 +34,66 @@ function parseArgs(argv) {
     }
     if (item.startsWith('--')) {
       const eq = item.indexOf('=');
-      if (eq !== -1) {
-        flags[item.slice(2, eq)] = item.slice(eq + 1);
-      } else if (
-        argv[i + 1] &&
-        !argv[i + 1].startsWith('-') &&
-        ['url', 'token', 'scopes', 'client', 'config-dir'].includes(item.slice(2))
-      ) {
-        flags[item.slice(2)] = argv[++i];
+      const name = eq !== -1 ? item.slice(2, eq) : item.slice(2);
+      if (VALUE_FLAGS.has(name)) {
+        if (eq !== -1) {
+          flags[name] = item.slice(eq + 1);
+        } else {
+          const next = argv[i + 1];
+          if (next === undefined || next.startsWith('-')) {
+            throw new Error(`Option --${name} requires a value`);
+          }
+          flags[name] = next;
+          i += 1;
+        }
+      } else if (BOOL_FLAGS.has(name)) {
+        if (eq !== -1) {
+          throw new Error(`Option --${name} does not accept a value`);
+        }
+        flags[name] = true;
       } else {
-        flags[item.slice(2)] = true;
+        throw new Error(`Unknown option: --${name}`);
       }
     } else if (item === '-h') {
       flags.help = true;
     } else if (item === '-v') {
       flags.version = true;
+    } else if (item.startsWith('-') && item.length > 1) {
+      throw new Error(`Unknown option: ${item}`);
     } else {
       args.push(item);
     }
   }
   return { args, flags };
+}
+
+function cliHint() {
+  if (BIN_PATH.includes('_npx') || BIN_PATH.includes('node_modules')) {
+    return 'npx -y @linearbits/mcp';
+  }
+  return `node ${BIN_PATH}`;
+}
+
+function parseClientTargets(args, flags) {
+  const targets = args.slice(1);
+  if (typeof flags.client === 'string') {
+    targets.push(
+      ...flags.client
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    );
+  }
+  return targets;
+}
+
+function formatExpiry(expiresAt) {
+  if (!expiresAt) return '';
+  const ms = expiresAt - Date.now();
+  if (ms <= 0) return ' (expired — will refresh automatically)';
+  const mins = Math.round(ms / 60_000);
+  if (mins < 60) return ` (expires in ${mins}m)`;
+  return ` (expires at ${new Date(expiresAt).toISOString()})`;
 }
 
 function printHelp() {
@@ -59,9 +104,10 @@ function printHelp() {
 
 Usage:
   linearbits-mcp [serve]               Run stdio <-> Streamable HTTP MCP bridge (default)
-  linearbits-mcp install [client...]   Configure installed LLM clients (or pass --all)
+  linearbits-mcp install [client...]   Configure detected or named LLM clients (or --all)
+  linearbits-mcp uninstall [client...] Remove the linearbits entry from client configs
   linearbits-mcp login                 Sign in via OAuth 2.1 + PKCE in your browser
-  linearbits-mcp logout                Clear stored OAuth credentials
+  linearbits-mcp logout                Revoke on server and clear stored credentials
   linearbits-mcp status                Show stored OAuth / PAT credential status
   linearbits-mcp doctor                Verify discovery, OAuth, CORS, and live MCP calls
   linearbits-mcp deeplinks             Print Cursor and VS Code one-click install URLs
@@ -70,13 +116,23 @@ Options:
   --url <endpoint>       MCP server URL (default: ${DEFAULT_MCP_URL})
   --token <pat>          Personal Access Token (or set LINEARBITS_MCP_TOKEN)
   --scopes <scopes>      Space-separated OAuth scopes (default: "${DEFAULT_OAUTH_SCOPES}")
-  --all                  Install into all supported client config paths
+  --config-dir <path>    Directory for tokens.json (or set LINEARBITS_MCP_CONFIG_DIR)
+  --client <a,b>         Comma-separated client IDs for install / uninstall
+  --all                  Target all supported client config paths
+  --local                Use this local CLI binary for Claude Desktop and Zed bridge entries
+  --local-only           Skip server-side revocation during logout
   --dry-run              Preview config changes without writing files
   --json                 Output machine-readable JSON (doctor / status)
   -v, --version          Print version
   -h, --help             Show this help
 
-Supported install clients:
+Environment variables:
+  LINEARBITS_MCP_URL         Default endpoint override (--url wins)
+  LINEARBITS_MCP_TOKEN       Personal Access Token (--token wins)
+  LINEARBITS_MCP_CONFIG_DIR  Token storage directory (--config-dir wins)
+  LINEARBITS_MCP_TIMEOUT_MS  Request timeout in ms (default: 30000 bridge, 15000 doctor)
+
+Supported clients:
   ${clients}
 
 Docs: ${DOCS_URL}
@@ -101,6 +157,10 @@ async function main() {
 
   switch (command) {
     case 'serve': {
+      process.stdout.on('error', (err) => {
+        if (err?.code === 'EPIPE') process.exit(0);
+        throw err;
+      });
       const bridge = new StdioHttpBridge({
         mcpUrl,
         token,
@@ -120,10 +180,21 @@ async function main() {
     }
 
     case 'logout': {
-      const cleared = clearStoredAuth(mcpUrl, configDir);
-      process.stdout.write(
-        cleared ? `Cleared stored LinearBits credentials for ${mcpUrl}\n` : `No stored credentials for ${mcpUrl}\n`,
-      );
+      const { cleared, revoked, revokeError } = await revokeStoredAuth(mcpUrl, {
+        configDir,
+        localOnly: Boolean(flags['local-only']),
+      });
+      if (!cleared) {
+        process.stdout.write(`No stored credentials for ${mcpUrl}\n`);
+      } else if (revoked) {
+        process.stdout.write(`Revoked server grant and cleared stored credentials for ${mcpUrl}\n`);
+      } else if (revokeError) {
+        process.stdout.write(
+          `Cleared stored credentials for ${mcpUrl} (server revocation skipped: ${revokeError}; revoke under Profile -> Integrations if needed)\n`,
+        );
+      } else {
+        process.stdout.write(`Cleared stored LinearBits credentials for ${mcpUrl}\n`);
+      }
       return;
     }
 
@@ -139,31 +210,33 @@ async function main() {
       if (flags.json) {
         process.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
       } else {
+        const oauthLine = status.oauthConnected
+          ? `connected (${status.scopes || 'default'})${formatExpiry(stored?.expiresAt)}`
+          : 'not connected';
         process.stdout.write(
           `Endpoint: ${status.mcpUrl}\n` +
             `Token env/flag: ${status.hasEnvToken ? 'configured' : 'not set'}\n` +
-            `OAuth session: ${status.oauthConnected ? `connected (${status.scopes || 'default'})` : 'not connected'}\n`,
+            `OAuth session: ${oauthLine}\n`,
         );
       }
       return;
     }
 
     case 'install': {
-      const targets = args.slice(1);
-      if (typeof flags.client === 'string') {
-        targets.push(...flags.client.split(',').map((s) => s.trim()).filter(Boolean));
-      }
+      const targets = parseClientTargets(args, flags);
+      const localBridge = flags.local ? { command: process.execPath, args: [BIN_PATH] } : null;
       const results = installClients({
         targets,
         all: Boolean(flags.all),
         mcpUrl,
         token,
         dryRun: Boolean(flags['dry-run']),
+        localBridge,
       });
       if (results.length === 0) {
         process.stdout.write(
           'No supported LLM client directories were auto-detected on this machine.\n' +
-            'Pass a client name (e.g. `linearbits-mcp install cursor claude-desktop`) or `--all`.\n',
+            `Pass a client name (e.g. \`${cliHint()} install cursor claude-desktop\`) or \`--all\`.\n`,
         );
         return;
       }
@@ -176,18 +249,64 @@ async function main() {
         const prefix = r.dryRun ? '[dry-run] Would configure' : 'Configured';
         process.stdout.write(`${prefix} ${r.label} -> ${r.path}\n`);
       }
-      if (!results.some((r) => r.updated)) return;
+      const updated = results.filter((r) => r.updated);
+      if (updated.length === 0) return;
+      if (token && updated.some((r) => r.client !== 'codex')) {
+        process.stderr.write(
+          'Warning: the token was written in plain text to non-Codex client config files.\n',
+        );
+      }
+      const bridgeNote =
+        !flags.local && updated.some((r) => r.client === 'claude-desktop' || r.client === 'zed')
+          ? '  • Claude Desktop / Zed entries use `npx -y @linearbits/mcp`; pass `--local` to point at this checkout instead.\n'
+          : '';
       process.stdout.write(
         `\nNext steps:\n` +
           `  • Restart your editor/assistant to load the LinearBits MCP server.\n` +
           `  • OAuth-capable clients will open ${new URL(mcpUrl).origin}/connect on first use.\n` +
-          `  • For Claude Desktop / Zed stdio bridge, run \`npx -y @linearbits/mcp login\` if you prefer pre-authenticating.\n`,
+          bridgeNote +
+          `  • For Claude Desktop / Zed stdio bridge, run \`${cliHint()} login\` if you prefer pre-authenticating.\n`,
       );
       return;
     }
 
+    case 'uninstall': {
+      const targets = parseClientTargets(args, flags);
+      const results = uninstallClients({
+        targets,
+        all: Boolean(flags.all),
+        dryRun: Boolean(flags['dry-run']),
+      });
+      if (results.length === 0) {
+        process.stdout.write('No matching client configuration files found.\n');
+        return;
+      }
+      let anyRemoved = false;
+      for (const r of results) {
+        if (r.error) {
+          process.stderr.write(`Skipped ${r.label} -> ${r.path}: ${r.error}\n`);
+          process.exitCode = 1;
+          continue;
+        }
+        if (r.removed) {
+          anyRemoved = true;
+          const prefix = r.dryRun ? '[dry-run] Would remove from' : 'Removed from';
+          process.stdout.write(`${prefix} ${r.label} -> ${r.path}\n`);
+        }
+      }
+      if (!anyRemoved && !process.exitCode) {
+        process.stdout.write('No LinearBits entries were configured.\n');
+      }
+      return;
+    }
+
     case 'doctor': {
-      const report = await runDoctor({ mcpUrl, token, configDir });
+      const report = await runDoctor({
+        mcpUrl,
+        token,
+        configDir,
+        loginCommand: `${cliHint()} login`,
+      });
       if (flags.json) {
         process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
       } else {

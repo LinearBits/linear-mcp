@@ -16,6 +16,8 @@ import {
   openerCommand,
   refreshAccessToken,
   resolveAccessToken,
+  revokeStoredAuth,
+  tokenStorePath,
   writeTokenStore,
 } from '../src/auth.js';
 
@@ -363,5 +365,129 @@ describe('login callback server', () => {
       idle?.destroy();
       fs.rmSync(configDir, { recursive: true, force: true });
     }
+  });
+
+  it('ignores stray mismatched-state callbacks and rejects invalid DCR/token responses', async () => {
+    const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-state-'));
+    try {
+      const record = await loginWithOAuth({
+        mcpUrl: 'https://linearbits.com/api/mcp',
+        configDir,
+        logger: () => {},
+        fetchImpl: async (url) => {
+          const u = String(url);
+          if (u.includes('/.well-known/oauth-protected-resource')) {
+            return new Response('<html>spa</html>', {
+              status: 200,
+              headers: { 'Content-Type': 'text/html' },
+            });
+          }
+          if (u.includes('/.well-known/')) {
+            return Response.json({
+              authorization_endpoint: 'https://linearbits.com/connect',
+              token_endpoint: 'https://linearbits.com/token',
+              registration_endpoint: 'https://linearbits.com/register',
+            });
+          }
+          if (u.endsWith('/register')) return Response.json({ client_id: 'c_state' });
+          return Response.json({ access_token: 'a_state', expires_in: 3600 });
+        },
+        openUrl: async (target) => {
+          const authorize = new URL(target);
+          const bad = new URL(authorize.searchParams.get('redirect_uri'));
+          bad.searchParams.set('state', 'wrong-state');
+          bad.searchParams.set('error', 'access_denied');
+          const badRes = await fetch(bad);
+          assert.equal(badRes.status, 400);
+
+          const good = new URL(authorize.searchParams.get('redirect_uri'));
+          good.searchParams.set('state', authorize.searchParams.get('state'));
+          good.searchParams.set('code', 'ok');
+          const goodRes = await fetch(good);
+          assert.equal(goodRes.status, 200);
+        },
+      });
+      assert.equal(record.accessToken, 'a_state');
+
+      await assert.rejects(
+        loginWithOAuth({
+          mcpUrl: 'https://other.example/api/mcp',
+          configDir,
+          logger: () => {},
+          fetchImpl: async (url) => {
+            const u = String(url);
+            if (u.includes('/.well-known/oauth-protected-resource')) {
+              return new Response('', { status: 404 });
+            }
+            if (u.includes('/.well-known/')) {
+              return Response.json({
+                authorization_endpoint: 'https://other.example/connect',
+                token_endpoint: 'https://other.example/token',
+                registration_endpoint: 'https://other.example/register',
+              });
+            }
+            return Response.json({});
+          },
+          openUrl: () => assert.fail('must not open browser'),
+        }),
+        /invalid client_id/i,
+      );
+    } finally {
+      fs.rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('logout and revocation', () => {
+  it('does not create tokens.json when clearing a missing entry', () => {
+    const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-empty-'));
+    try {
+      assert.equal(clearStoredAuth('https://linearbits.com/api/mcp', configDir), false);
+      assert.equal(fs.existsSync(tokenStorePath(configDir)), false);
+    } finally {
+      fs.rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+
+  it('revokes on the server via RFC 7009 and clears locally even when revocation fails or is skipped', async () => {
+    const record = storedRecord({ revocationEndpoint: 'https://linearbits.com/api/oauth/revoke' });
+    await withStore(record, async ({ configDir, mcpUrl }) => {
+      let seenBody = '';
+      const res = await revokeStoredAuth(mcpUrl, {
+        configDir,
+        fetchImpl: async (url, init) => {
+          assert.equal(String(url), 'https://linearbits.com/api/oauth/revoke');
+          seenBody = init.body;
+          return new Response('', { status: 200 });
+        },
+      });
+      assert.equal(res.cleared, true);
+      assert.equal(res.revoked, true);
+      assert.match(seenBody, /token=r1/);
+      assert.match(seenBody, /client_id=c1/);
+      assert.equal(getStoredAuth(mcpUrl, configDir), null);
+    });
+
+    await withStore(record, async ({ configDir, mcpUrl }) => {
+      const res = await revokeStoredAuth(mcpUrl, {
+        configDir,
+        fetchImpl: async () => new Response('down', { status: 503 }),
+      });
+      assert.equal(res.cleared, true);
+      assert.equal(res.revoked, false);
+      assert.equal(res.revokeError, 'HTTP 503');
+      assert.equal(getStoredAuth(mcpUrl, configDir), null);
+    });
+
+    await withStore(record, async ({ configDir, mcpUrl }) => {
+      const res = await revokeStoredAuth(mcpUrl, {
+        configDir,
+        localOnly: true,
+        fetchImpl: () => assert.fail('must not call revoke when localOnly is true'),
+      });
+      assert.equal(res.cleared, true);
+      assert.equal(res.revoked, false);
+      assert.equal(getStoredAuth(mcpUrl, configDir), null);
+    });
   });
 });

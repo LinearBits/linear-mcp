@@ -122,6 +122,15 @@ describe('StdioHttpBridge and doctor', () => {
         res.end(JSON.stringify({ access_token: activeToken, refresh_token: 'lbr_2', expires_in: 3600, scope: 'learn:read' }));
         return;
       }
+      if (req.method === 'OPTIONS' && u.pathname === '/api/mcp') {
+        res.writeHead(204, {
+          'Access-Control-Allow-Origin': req.headers.origin || '*',
+          'Access-Control-Allow-Methods': 'POST, GET, DELETE, OPTIONS',
+          'Access-Control-Allow-Headers': 'Accept, Authorization, Content-Type, MCP-Protocol-Version',
+        });
+        res.end();
+        return;
+      }
       if (u.pathname === '/api/mcp') {
         if (req.headers.authorization !== `Bearer ${activeToken}`) {
           res.writeHead(401, {
@@ -525,6 +534,59 @@ describe('stdio framing', () => {
     assert.deepEqual(codes, [-32700, -32600, -32600, undefined]);
   });
 
+  it('handles 2026-07-28 completion/complete and non-ASCII base64 Mcp-Name headers and non-ok SSE error bodies', async () => {
+    const seenHeaders = [];
+    const outputs = [];
+    const bridge = new StdioHttpBridge({
+      mcpUrl: 'https://linearbits.com/api/mcp',
+      token: 'pat',
+      timeoutMs: 200,
+      onOutput: (line) => outputs.push(JSON.parse(line)),
+      logger: () => {},
+      fetchImpl: async (_url, init) => {
+        seenHeaders.push(init.headers);
+        const req = JSON.parse(init.body);
+        if (req.id === 3) {
+          return new Response(JSON.stringify({ error: 'bad request' }), {
+            status: 400,
+            headers: { 'Content-Type': 'text/event-stream' },
+          });
+        }
+        return Response.json({ jsonrpc: '2.0', id: req.id, result: { ok: true } });
+      },
+    });
+    bridge.protocolVersion = '2026-07-28';
+
+    await bridge.sendRequest(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'completion/complete',
+        params: { ref: { type: 'ref/prompt', name: 'continue_learning' }, argument: { name: 'courseId', value: '' } },
+      }),
+    );
+    await bridge.sendRequest(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'resources/read',
+        params: { uri: 'linearbits://learn/course/café' },
+      }),
+    );
+    await bridge.sendRequest(
+      JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'x' } }),
+    );
+
+    assert.equal(seenHeaders[0]['Mcp-Method'], 'completion/complete');
+    assert.equal(seenHeaders[0]['Mcp-Name'], 'continue_learning');
+    assert.equal(
+      seenHeaders[1]['Mcp-Name'],
+      `=?base64?${Buffer.from('linearbits://learn/course/café', 'utf8').toString('base64')}?=`,
+    );
+    assert.equal(outputs[2].error.code, -32000);
+    assert.equal(outputs[2].error.message, 'bad request');
+  });
+
   it('writes a pretty-printed body as one line', async () => {
     const body = JSON.stringify({ jsonrpc: '2.0', id: 7, result: { a: 1 } }, null, 2);
     const { bridge, lines } = bridgeReturning(
@@ -537,6 +599,139 @@ describe('stdio framing', () => {
 });
 
 describe('doctor', () => {
+  it('verifies CORS preflight, issuer consistency, paginated tools/list, and skips tools/list after failed initialize', async () => {
+    let toolListCalls = 0;
+    const report = await runDoctor({
+      mcpUrl: 'https://example.test/api/mcp',
+      token: 'pat_ok',
+      fetchImpl: async (url, init = {}) => {
+        const u = String(url);
+        if (init.method === 'OPTIONS') {
+          return new Response(null, {
+            status: 204,
+            headers: {
+              'Access-Control-Allow-Origin': 'https://claude.ai',
+              'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+            },
+          });
+        }
+        if (u.includes('oauth-protected-resource')) {
+          return Response.json({
+            resource: 'https://example.test/api/mcp',
+            authorization_servers: ['https://example.test'],
+            scopes_supported: ['learn:read'],
+          });
+        }
+        if (u.includes('oauth-authorization-server') || u.includes('openid-configuration')) {
+          return Response.json({
+            issuer: 'https://example.test',
+            authorization_endpoint: 'https://example.test/connect',
+          });
+        }
+        if (u.endsWith('/server-card.json')) {
+          return Response.json({
+            name: 'com.linearbits/linearbits',
+            version: '2.2.0',
+            tools: [{ name: 'a' }],
+            resources: [{ uri: 'r://1' }],
+            prompts: [{ name: 'p1' }],
+          });
+        }
+        if (!init.headers?.Authorization) {
+          return new Response('', {
+            status: 401,
+            headers: { 'WWW-Authenticate': 'Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource/api/mcp"' },
+          });
+        }
+        const rpc = JSON.parse(init.body);
+        if (rpc.method === 'initialize') {
+          return Response.json({
+            jsonrpc: '2.0',
+            id: rpc.id,
+            result: { protocolVersion: '2025-11-25', serverInfo: { name: 'linearbits', version: '2.2.0' } },
+          });
+        }
+        toolListCalls += 1;
+        if (!rpc.params?.cursor) {
+          return Response.json({
+            jsonrpc: '2.0',
+            id: rpc.id,
+            result: { tools: [{ name: 'tool_a' }], nextCursor: 'page2' },
+          });
+        }
+        return Response.json({
+          jsonrpc: '2.0',
+          id: rpc.id,
+          result: { tools: [{ name: 'tool_b' }] },
+        });
+      },
+    });
+    assert.equal(report.ok, true, JSON.stringify(report, null, 2));
+    assert.equal(toolListCalls, 2);
+    assert.match(
+      report.checks.find((c) => c.name === 'Authenticated tools/list').summary,
+      /^2 tool\(s\) available/,
+    );
+    assert.match(
+      report.checks.find((c) => c.name === 'MCP Server Card').summary,
+      /1 prompts/,
+    );
+
+    let failedListCalls = 0;
+    const badAuthReport = await runDoctor({
+      mcpUrl: 'https://example.test/api/mcp',
+      token: 'pat_bad',
+      fetchImpl: async (url, init = {}) => {
+        const u = String(url);
+        if (init.method === 'OPTIONS') {
+          return new Response(null, {
+            status: 204,
+            headers: {
+              'Access-Control-Allow-Origin': '*',
+              'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+            },
+          });
+        }
+        if (u.includes('oauth-protected-resource')) {
+          return Response.json({
+            resource: 'https://example.test/api/mcp',
+            authorization_servers: ['https://wrong.example'],
+            scopes_supported: ['learn:read'],
+          });
+        }
+        if (u.includes('oauth-authorization-server') || u.includes('openid-configuration')) {
+          return Response.json({
+            issuer: 'https://example.test',
+            authorization_endpoint: 'https://example.test/connect',
+          });
+        }
+        if (u.endsWith('/server-card.json')) {
+          return Response.json({
+            name: 'com.linearbits/linearbits',
+            version: '2.2.0',
+            tools: [],
+            resources: [{ uri: 'r://dup' }, { uri: 'r://dup' }],
+            prompts: [],
+          });
+        }
+        if (!init.headers?.Authorization) {
+          return new Response('', {
+            status: 401,
+            headers: { 'WWW-Authenticate': 'Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource/api/mcp"' },
+          });
+        }
+        const rpc = JSON.parse(init.body);
+        if (rpc.method === 'tools/list') failedListCalls += 1;
+        return new Response('', { status: 401 });
+      },
+    });
+    assert.equal(failedListCalls, 0);
+    assert.equal(badAuthReport.checks.find((c) => c.name === 'OAuth Protected Resource').ok, false);
+    assert.match(badAuthReport.checks.find((c) => c.name === 'OAuth Protected Resource').summary, /issuer mismatch/);
+    assert.match(badAuthReport.checks.find((c) => c.name === 'MCP Server Card').summary, /duplicate resource\(s\): r:\/\/dup/);
+    assert.match(badAuthReport.checks.find((c) => c.name === 'Authenticated initialize').summary, /HTTP 401/);
+  });
+
   it('reports a failed refresh as a check and keeps the others', async () => {
     const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-doctor-'));
     try {

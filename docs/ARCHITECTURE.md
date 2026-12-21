@@ -44,7 +44,7 @@ sequenceDiagram
 
 - **Framing.** Each input line is one HTTP request. Each JSON message in the answer becomes one output line, whether it arrives as a JSON body or as server-sent events.
 - **Concurrency.** Lines are handled as they arrive. A slow tool call does not hold up the next message, so answers can come back in a different order. Clients match them by `id`.
-- **Protocol version.** The bridge remembers the version from the `initialize` answer and sends it in the `MCP-Protocol-Version` header. For version `2026-07-28`, it also sends the method and target name as headers.
+- **Protocol version.** The bridge remembers the version from the `initialize` answer and sends it in the `MCP-Protocol-Version` header. For version `2026-07-28`, it also sends `Mcp-Method` and `Mcp-Name` (including `completion/complete` targets, using `=?base64?...?=` encoding for non-ASCII values).
 - **Timeouts.** The limit is 30 seconds without any data. It starts over with each part of a stream. `LINEARBITS_MCP_TIMEOUT_MS` changes it.
 - **Errors.** Every request gets an answer. A line that is not valid JSON returns code `-32700`, JSON that is not a message returns `-32600`, and network, HTTP and sign-in failures return `-32000` with a message. Logs go to standard error so they never mix with protocol messages.
 

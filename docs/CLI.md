@@ -33,6 +33,7 @@ Adds a `linearbits` entry to client configuration files. Without names, it confi
 | --- | --- |
 | `--all` | Configure all supported clients, creating files that do not exist |
 | `--client <a,b>` | Another way to name clients, separated by commas |
+| `--local` | Point `claude-desktop` and `zed` bridge entries at this local Node binary and CLI checkout instead of `npx -y @linearbits/mcp` |
 | `--dry-run` | List the files that would change and write nothing |
 | `--token <pat>` | Store the token in each entry, in plain text |
 
@@ -44,7 +45,17 @@ The command keeps other settings, but it rewrites JSON files with two-space inde
 
 `LINEARBITS_MCP_TOKEN` has the same effect as `--token` here. Unset it if you do not want the token copied into configuration files. For Codex, the entry names the variable instead of storing its value, so export the variable before you start Codex.
 
-The entries for `claude-desktop` and `zed` run `npx -y @linearbits/mcp`. They work only while the package is on npm. Otherwise follow the manual steps for [Claude Desktop](../README.md#claude-desktop) and [Zed](../README.md#zed).
+The entries for `claude-desktop` and `zed` run `npx -y @linearbits/mcp` by default. While the package is not on npm, pass `--local` from a clone (which writes your current `node` path and `bin/linearbits-mcp.js`) or follow the manual steps for [Claude Desktop](../README.md#claude-desktop) and [Zed](../README.md#zed).
+
+### `uninstall [client...]`
+
+Removes only the `linearbits` entry from client configuration files, preserving other servers and settings.
+
+| Option | Purpose |
+| --- | --- |
+| `--all` | Check every supported client configuration path |
+| `--client <a,b>` | Another way to name clients, separated by commas |
+| `--dry-run` | List the files that would change and write nothing |
 
 ### `login`
 
@@ -59,13 +70,13 @@ A write scope also brings its read scope. The approval page does not tick write 
 
 ### `logout`
 
-Deletes the stored sign-in for one endpoint from this computer. It does not revoke the connection on the server. Do that under [Profile → Integrations](https://linearbits.com/profile#integrations).
+Attempts to revoke the stored OAuth grant on the server (RFC 7009) and deletes the local record for that endpoint. If the server is unreachable, the local copy is still deleted and a message reminds you to revoke under [Profile → Integrations](https://linearbits.com/profile#integrations).
 
-Option: `--config-dir <path>`.
+Options: `--local-only` (skip server revocation), `--config-dir <path>`.
 
 ### `status`
 
-Prints the endpoint, whether a token is set by option or environment, and the scopes of the stored sign-in. It makes no network requests and never prints a token.
+Prints the endpoint, whether a token is set by option or environment, the scopes of the stored sign-in, and its expiry. It makes no network requests and never prints a token.
 
 Options: `--json`, `--token <pat>`, `--config-dir <path>`. The JSON form adds `expiresAt`, the expiry of the current access token. The bridge refreshes that token on its own.
 
@@ -83,14 +94,15 @@ Prints one-click install links for Cursor, VS Code and VS Code Insiders. With `-
 
 | Check | Passes when | If it fails |
 | --- | --- | --- |
-| OAuth Protected Resource | The endpoint's resource metadata loads as JSON | Check the URL and your network. A proxy may be blocking `/.well-known/` |
+| OAuth Protected Resource | The endpoint's resource metadata loads as JSON and agrees with the authorization server's `issuer` | Check the URL and your network. A proxy may be blocking `/.well-known/` or rewriting issuer metadata |
 | OAuth Authorization Server | The authorization server metadata loads | As above |
 | OpenID Discovery Alias | Metadata also loads at the OpenID address | As above |
-| MCP Server Card | The card loads and names no tool twice | Report it if the message says `duplicate tool(s)` |
+| MCP Server Card | The card loads and names no tool, resource or prompt twice | Report it if the message reports duplicate entries |
 | Unauthenticated OAuth Challenge | A request without a token gets HTTP 401 and a pointer to the metadata | The URL is not a LinearBits MCP endpoint, or a proxy removes the `WWW-Authenticate` header |
+| CORS Preflight | `OPTIONS` preflight allows `https://claude.ai` (or `*`) and the `Authorization` header | Check proxy or server CORS headers on `/api/mcp` |
 | Local Credentials | Shown as `○` when you are not signed in, and as `✗` when refreshing the stored sign-in fails | Run `login`. For `temporarily unavailable`, wait and try again |
 | Authenticated initialize | The server accepts your token and names itself | HTTP 401 means the token is wrong, expired or revoked |
-| Authenticated tools/list | At least one tool is returned, none twice | Approve at least one scope for a product your account can use |
+| Authenticated tools/list | At least one tool is returned across all pages, none twice | Approve at least one scope for a product your account can use |
 | Authenticated MCP Handshake | Appears only when the live calls could not be made | Read the message. It is usually a timeout or a network error |
 
 ## Client configuration files
@@ -101,6 +113,7 @@ Prints one-click install links for Cursor, VS Code and VS Code Insiders. With `-
 | --- | --- | --- | --- |
 | `claude-desktop` | `~/Library/Application Support/Claude/claude_desktop_config.json` | `%APPDATA%\Claude\claude_desktop_config.json` | `<config>/Claude/claude_desktop_config.json` |
 | `vscode` | `~/Library/Application Support/Code/User/mcp.json` | `%APPDATA%\Code\User\mcp.json` | `<config>/Code/User/mcp.json` |
+| `zed` | `<config>/zed/settings.json` | `%APPDATA%\Zed\settings.json` | `<config>/zed/settings.json` |
 
 These use the same path under your home folder on every system:
 
@@ -112,9 +125,8 @@ These use the same path under your home folder on every system:
 | `codex` | `~/.codex/config.toml` | `[mcp_servers.linearbits]` |
 | `gemini-cli` | `~/.gemini/settings.json` | `mcpServers` |
 | `antigravity` | `~/.gemini/antigravity/mcp_config.json` | `mcpServers` |
-| `zed` | `<config>/zed/settings.json` | `context_servers` |
 
-Claude Desktop uses the key `mcpServers`, and VS Code uses `servers`.
+Claude Desktop uses the key `mcpServers`, VS Code uses `servers`, and Zed uses `context_servers`.
 
 Cline and Roo Code keep `cline_mcp_settings.json` in VS Code's `User` folder, next to the `mcp.json` above:
 

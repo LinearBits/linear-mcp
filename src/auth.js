@@ -41,10 +41,56 @@ export function writeTokenStore(data, configDir = defaultConfigDir()) {
 export function clearStoredAuth(mcpUrl, configDir = defaultConfigDir()) {
   const key = normalizeMcpUrl(mcpUrl);
   const store = readTokenStore(configDir);
-  const existed = Boolean(store[key]);
+  if (!Object.hasOwn(store, key)) {
+    return false;
+  }
   delete store[key];
   writeTokenStore(store, configDir);
-  return existed;
+  return true;
+}
+
+export async function revokeStoredAuth(
+  mcpUrl,
+  { configDir = defaultConfigDir(), fetchImpl = fetch, timeoutMs = 5_000, localOnly = false } = {},
+) {
+  const endpoint = normalizeMcpUrl(mcpUrl);
+  const record = getStoredAuth(endpoint, configDir);
+  if (!record) {
+    return { cleared: false, revoked: false, revokeError: '' };
+  }
+  let revoked = false;
+  let revokeError = '';
+  const tokenToRevoke = record.refreshToken || record.accessToken || '';
+  if (!localOnly && record.revocationEndpoint && tokenToRevoke) {
+    try {
+      const body = new URLSearchParams({ token: tokenToRevoke });
+      if (record.refreshToken) {
+        body.set('token_type_hint', 'refresh_token');
+      }
+      if (record.clientId) {
+        body.set('client_id', record.clientId);
+      }
+      const res = await fetchWithTimeout(
+        fetchImpl,
+        record.revocationEndpoint,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: body.toString(),
+        },
+        timeoutMs,
+      );
+      if (res.ok) {
+        revoked = true;
+      } else {
+        revokeError = `HTTP ${res.status}`;
+      }
+    } catch (err) {
+      revokeError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  clearStoredAuth(endpoint, configDir);
+  return { cleared: true, revoked, revokeError };
 }
 
 export function getStoredAuth(mcpUrl, configDir = defaultConfigDir()) {
@@ -62,6 +108,24 @@ function saveStoredAuth(mcpUrl, record, configDir = defaultConfigDir()) {
 
 export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
 
+export async function raceWithSignal(promise, signal, makeAbortError) {
+  if (signal.aborted) {
+    throw signal.reason ?? makeAbortError();
+  }
+  let onAbort;
+  const abortPromise = new Promise((_, reject) => {
+    onAbort = () => reject(signal.reason ?? makeAbortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  const tracked = Promise.resolve().then(() => promise);
+  tracked.catch(() => {});
+  try {
+    return await Promise.race([tracked, abortPromise]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
 export async function fetchWithTimeout(
   fetchImpl,
   url,
@@ -73,28 +137,17 @@ export async function fetchWithTimeout(
   }
   const ms = Number(timeoutMs);
   const signal = AbortSignal.timeout(ms);
-  if (signal.aborted) {
-    throw (
-      signal.reason ?? new DOMException('The operation was aborted due to timeout', 'TimeoutError')
-    );
-  }
-  let onAbort;
+  const makeTimeoutError = () =>
+    new DOMException('The operation was aborted due to timeout', 'TimeoutError');
   const keepAlive = setTimeout(() => {}, ms + 50);
-  const abortPromise = new Promise((_, reject) => {
-    onAbort = () =>
-      reject(
-        signal.reason ??
-          new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
-      );
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-  const reqPromise = Promise.resolve().then(() => fetchImpl(url, { ...init, signal }));
-  reqPromise.catch(() => {});
   try {
-    return await Promise.race([reqPromise, abortPromise]);
+    return await raceWithSignal(
+      Promise.resolve().then(() => fetchImpl(url, { ...init, signal })),
+      signal,
+      makeTimeoutError,
+    );
   } finally {
     clearTimeout(keepAlive);
-    signal.removeEventListener('abort', onAbort);
   }
 }
 
@@ -102,6 +155,15 @@ export function createPkcePair() {
   const verifier = crypto.randomBytes(48).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
   return { verifier, challenge };
+}
+
+async function readJsonOrNull(res) {
+  try {
+    const parsed = await res.json();
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function discoverOAuthMetadata(
@@ -125,19 +187,26 @@ export async function discoverOAuthMetadata(
       timeoutMs,
     );
     if (res.ok) {
-      protectedResource = await res.json();
-      break;
+      const data = await readJsonOrNull(res);
+      if (data) {
+        protectedResource = data;
+        break;
+      }
     }
   }
 
-  const authIssuer =
-    protectedResource?.authorization_servers?.[0]?.replace(/\/+$/, '') || origin;
-
-  let authServer = null;
-  for (const candidate of [
+  const authIssuer = protectedResource?.authorization_servers?.[0]?.replace(/\/+$/, '') || origin;
+  const authCandidates = [];
+  if (authIssuer === origin && u.pathname && u.pathname !== '/') {
+    authCandidates.push(`${authIssuer}/.well-known/oauth-authorization-server${u.pathname}`);
+  }
+  authCandidates.push(
     `${authIssuer}/.well-known/oauth-authorization-server`,
     `${authIssuer}/.well-known/openid-configuration`,
-  ]) {
+  );
+
+  let authServer = null;
+  for (const candidate of authCandidates) {
     const res = await fetchWithTimeout(
       fetchImpl,
       candidate,
@@ -145,8 +214,11 @@ export async function discoverOAuthMetadata(
       timeoutMs,
     );
     if (res.ok) {
-      authServer = await res.json();
-      break;
+      const data = await readJsonOrNull(res);
+      if (data?.authorization_endpoint && data?.token_endpoint) {
+        authServer = data;
+        break;
+      }
     }
   }
 
@@ -218,7 +290,7 @@ export async function refreshAccessToken({
   if (!res.ok) {
     return null;
   }
-  const data = await res.json();
+  const data = await readJsonOrNull(res);
   if (!data?.access_token) {
     return null;
   }
@@ -291,16 +363,22 @@ export async function loginWithOAuth({
     const gotState = reqUrl.searchParams.get('state');
     const errCode = reqUrl.searchParams.get('error');
     const code = reqUrl.searchParams.get('code');
+    if (gotState !== state) {
+      // Ignore stray or mismatched callbacks so they cannot abort an in-flight login.
+      res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<h1>Invalid OAuth callback</h1><p>State mismatch. You can close this tab.</p>');
+      return;
+    }
     if (errCode) {
       res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end('<h1>LinearBits connection cancelled</h1><p>You can close this tab.</p>');
       rejectCode(new Error(`OAuth authorization failed: ${errCode}`));
       return;
     }
-    if (!code || gotState !== state) {
+    if (!code) {
       res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<h1>Invalid OAuth callback</h1><p>State mismatch. Please retry login.</p>');
-      rejectCode(new Error('OAuth callback state mismatch or missing authorization code'));
+      res.end('<h1>Invalid OAuth callback</h1><p>Missing authorization code.</p>');
+      rejectCode(new Error('OAuth callback missing authorization code'));
       return;
     }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -349,8 +427,11 @@ export async function loginWithOAuth({
         const text = await regRes.text().catch(() => '');
         throw new Error(`Dynamic client registration failed (${regRes.status}): ${text}`);
       }
-      const regData = await regRes.json();
-      clientId = regData.client_id;
+      const regData = await readJsonOrNull(regRes);
+      if (typeof regData?.client_id !== 'string' || !regData.client_id.trim()) {
+        throw new Error('Dynamic client registration returned an invalid client_id');
+      }
+      clientId = regData.client_id.trim();
     }
 
     const authorizeUrl = new URL(authServer.authorization_endpoint);
@@ -394,7 +475,10 @@ export async function loginWithOAuth({
       const text = await tokRes.text().catch(() => '');
       throw new Error(`OAuth token exchange failed (${tokRes.status}): ${text}`);
     }
-    const tok = await tokRes.json();
+    const tok = await readJsonOrNull(tokRes);
+    if (typeof tok?.access_token !== 'string' || !tok.access_token.trim()) {
+      throw new Error('OAuth token endpoint returned an invalid access_token');
+    }
     const expiresIn = Number(tok.expires_in) || 3600;
     const record = {
       mcpUrl: endpoint,
