@@ -37,28 +37,25 @@ The server also offers six ready-made prompts, which some clients show as slash 
 - **VS Code Insiders:** [Install in VS Code Insiders](https://insiders.vscode.dev/redirect?url=vscode-insiders%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522linearbits%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Flinearbits.com%252Fapi%252Fmcp%2522%257D)
 - **Claude Desktop Extension (`.mcpb`):** [Download `linearbits.mcpb`](https://github.com/LinearBits/linear-mcp/releases/latest/download/linearbits.mcpb)
 - **Claude.ai:** Open [Settings → Connectors](https://claude.ai/settings/connectors) and add `https://linearbits.com/api/mcp`
-- **ChatGPT:** Open [Settings → Connectors](https://chatgpt.com/#settings/Connectors) and add `https://linearbits.com/api/mcp` (includes the `search` and `fetch` tools that Deep Research uses)
+- **ChatGPT:** In [ChatGPT Plugins](https://chatgpt.com/), choose Add custom MCP server and enter `https://linearbits.com/api/mcp` with OAuth. See [ChatGPT custom MCP server requirements](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) for workspace access. The server includes the `search` and `fetch` tools for research.
 
 The first time your client connects, a LinearBits page opens in your browser. Sign in, pick the permissions and approve. Then ask "List my LinearBits study plans." to check the connection.
 
 ### Universal Auto-Installer CLI
 
-The CLI writes the configuration for you. It needs Node.js 20 or later and has no dependencies to install, so a clone is enough.
-
-> [!NOTE]
-> The npm package is named `@linearbits/mcp`. Run `npm view @linearbits/mcp version` to see whether it is published. If the command prints a version, `npx -y @linearbits/mcp` works anywhere this page says `node bin/linearbits-mcp.js`. If it returns a 404 error, use the clone, name your clients instead of installing to all of them, and leave out `claude-desktop` and `zed`. The installer writes an `npx` command for those two, which cannot start without the package. Set them up [by hand](#install-by-client).
+The CLI writes the configuration for you. It requires Node.js 20 or later and is available on [npm](https://www.npmjs.com/package/@linearbits/mcp).
 
 ```bash
-git clone https://github.com/LinearBits/linear-mcp.git
-cd linear-mcp
-node bin/linearbits-mcp.js install --dry-run   # list the files it would change
-node bin/linearbits-mcp.js install             # configure every detected client
+npx -y @linearbits/mcp install --dry-run   # list the files it would change
+npx -y @linearbits/mcp install             # configure every detected client
 ```
+
+For a local checkout, run `node bin/linearbits-mcp.js` in place of `npx -y @linearbits/mcp`.
 
 Or name the clients you want (`claude-code`, `cursor`, `vscode`, `windsurf`, `codex`, `gemini-cli`, `antigravity`, `cline`, `roo-code`, `claude-desktop`, `zed`):
 
 ```bash
-node bin/linearbits-mcp.js install cursor vscode claude-code
+npx -y @linearbits/mcp install cursor vscode claude-code
 ```
 
 The installer changes only the `linearbits` entry in each file. Restart the client afterward.
@@ -79,14 +76,14 @@ claude plugin install linearbits@linearbits
 ### Claude Desktop
 
 1. **Recommended:** Download [`linearbits.mcpb`](https://github.com/LinearBits/linear-mcp/releases/latest/download/linearbits.mcpb) and double-click it, or drag it into Claude Desktop → Settings → Extensions. Version 1.0.0 of this file can open an incomplete sign-in address on Windows. If sign-in fails there, enter a Personal Access Token in the extension's settings.
-2. **Or** clone this repository and add the bridge to `claude_desktop_config.json`, with the absolute path of your clone:
+2. **Or** run `npx -y @linearbits/mcp install claude-desktop`, or add the bridge to `claude_desktop_config.json` manually:
 
 ```json
 {
   "mcpServers": {
     "linearbits": {
-      "command": "node",
-      "args": ["/absolute/path/to/linear-mcp/bin/linearbits-mcp.js"]
+      "command": "npx",
+      "args": ["-y", "@linearbits/mcp"]
     }
   }
 }
@@ -127,6 +124,7 @@ Add to `.vscode/mcp.json`:
 
 ```bash
 codex mcp add linearbits --url https://linearbits.com/api/mcp
+codex mcp login linearbits --scopes learn:read
 ```
 
 Or in `~/.codex/config.toml`:

@@ -45,7 +45,7 @@ The command keeps other settings, but it rewrites JSON files with two-space inde
 
 `LINEARBITS_MCP_TOKEN` has the same effect as `--token` here. Unset it if you do not want the token copied into configuration files. For Codex, the entry names the variable instead of storing its value, so export the variable before you start Codex.
 
-The entries for `claude-desktop` and `zed` run `npx -y @linearbits/mcp` by default. While the package is not on npm, pass `--local` from a clone (which writes your current `node` path and `bin/linearbits-mcp.js`) or follow the manual steps for [Claude Desktop](../README.md#claude-desktop) and [Zed](../README.md#zed).
+The entries for `claude-desktop` and `zed` run the published package with `npx -y @linearbits/mcp` by default. To use a local checkout, pass `--local` from a clone (which writes your current `node` path and `bin/linearbits-mcp.js`) or follow the manual steps for [Claude Desktop](../README.md#claude-desktop) and [Zed](../README.md#zed).
 
 ### `uninstall [client...]`
 
