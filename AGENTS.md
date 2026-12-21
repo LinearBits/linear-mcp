@@ -6,11 +6,12 @@
 
 - `src/`, `bin/`: plain JavaScript (ES modules, no build step) CLI and bridge source; `npm run build:mcpb` writes `dist/linearbits.mcpb`
 - `test/`: automated contract & CLI tests (`npm test`)
-- `plugins/`, `mcpb/`, `server.json`, `smithery.yaml`, `glama.json`, `gemini-extension.json`: ecosystem distribution manifests
+- `.claude-plugin/`, `skills/`, `plugins/`, `mcpb/`, `server.json`, `smithery.yaml`, `glama.json`, `gemini-extension.json`: ecosystem distribution manifests
+- `docs/`: CLI reference, architecture and release guides (`docs/README.md` is the index)
 
 ## Verification
 
 - Keep runtime dependencies at zero — do not add production dependencies without maintainer approval.
 - Run `npm run check` (manifest validation, tests, and the `.mcpb` bundle) before committing changes.
-- Keep `server.json`, `plugins/`, and `src/` version/tool metadata aligned with `../linear-bits/backend/internal/domains/enterprise/mcp/`.
+- Keep `server.json`, `plugins/`, and `src/` version/tool metadata aligned with the platform. Scopes are defined in `../linear-bits/backend/internal/domains/enterprise/mcp/`; tools are registered in `../linear-bits/backend/internal/app/mcp*.go` and `../linear-job/backend/jobs/mcp_*.go`. The tool tables in `README.md` and `GEMINI.md` must match them.
 - Never commit tokens, OAuth secrets, or client credentials.
