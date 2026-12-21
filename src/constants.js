@@ -1,5 +1,5 @@
 export const PACKAGE_NAME = '@linearbits/mcp';
-export const PACKAGE_VERSION = '1.0.0';
+export const PACKAGE_VERSION = '1.1.0';
 export const SERVER_REGISTRY_NAME = 'com.linearbits/linearbits';
 export const DEFAULT_MCP_URL = 'https://linearbits.com/api/mcp';
 export const DEFAULT_APP_URL = 'https://linearbits.com';
