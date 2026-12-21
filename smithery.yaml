@@ -23,4 +23,3 @@ startCommand:
     })
   exampleConfig:
     linearbitsMcpUrl: https://linearbits.com/api/mcp
-

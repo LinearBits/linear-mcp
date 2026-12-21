@@ -37,7 +37,10 @@ export function generateRegistryAuthProof(keyPath = defaultKeyPath(), { overwrit
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const keyArgIdx = process.argv.indexOf('--key-file');
-  const keyPath = keyArgIdx !== -1 && process.argv[keyArgIdx + 1] ? process.argv[keyArgIdx + 1] : defaultKeyPath();
+  const keyPath =
+    keyArgIdx !== -1 && process.argv[keyArgIdx + 1]
+      ? process.argv[keyArgIdx + 1]
+      : defaultKeyPath();
   const overwrite = process.argv.includes('--force');
   const { keyPath: savedPath, record } = generateRegistryAuthProof(keyPath, { overwrite });
   process.stdout.write(
@@ -46,4 +49,3 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       `  MCP_REGISTRY_AUTH="${record}"\n`,
   );
 }
-

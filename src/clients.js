@@ -253,7 +253,11 @@ function rewriteTomlServerSection(existingText, replacement = null) {
     out.push(replacement);
   }
 
-  const collapsed = out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\n*$/, '');
+  const collapsed = out
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/^\n+/, '')
+    .replace(/\n*$/, '');
   return { text: collapsed ? `${collapsed}\n` : '', found };
 }
 
@@ -339,7 +343,11 @@ export function uninstallForClient(client, { dryRun = false } = {}) {
 
   const doc = readJsonObject(filePath);
   const rootKey = client.rootKey || 'mcpServers';
-  if (!doc[rootKey] || typeof doc[rootKey] !== 'object' || !Object.hasOwn(doc[rootKey], 'linearbits')) {
+  if (
+    !doc[rootKey] ||
+    typeof doc[rootKey] !== 'object' ||
+    !Object.hasOwn(doc[rootKey], 'linearbits')
+  ) {
     return { client: client.id, label: client.label, path: filePath, removed: false, dryRun };
   }
   delete doc[rootKey].linearbits;
@@ -349,7 +357,14 @@ export function uninstallForClient(client, { dryRun = false } = {}) {
   return { client: client.id, label: client.label, path: filePath, removed: true, dryRun };
 }
 
-function selectClients({ targets = [], all = false, platform, home, env, requireExistingFile = false }) {
+function selectClients({
+  targets = [],
+  all = false,
+  platform,
+  home,
+  env,
+  requireExistingFile = false,
+}) {
   const defs = getClientDefinitions({ platform, home, env });
   const byId = new Map(defs.map((d) => [d.id, d]));
 
@@ -364,7 +379,9 @@ function selectClients({ targets = [], all = false, platform, home, env, require
   }
   if (all) return defs;
   return defs.filter((d) =>
-    requireExistingFile ? fs.existsSync(d.configPath) : fs.existsSync(d.configPath) || fs.existsSync(d.detectDir),
+    requireExistingFile
+      ? fs.existsSync(d.configPath)
+      : fs.existsSync(d.configPath) || fs.existsSync(d.detectDir),
   );
 }
 
@@ -421,4 +438,3 @@ export function uninstallClients({
     }
   });
 }
-

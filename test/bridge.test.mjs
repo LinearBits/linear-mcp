@@ -104,29 +104,59 @@ describe('StdioHttpBridge and doctor', () => {
 
       if (u.pathname === '/.well-known/oauth-protected-resource/api/mcp') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ resource: `${origin}/api/mcp`, authorization_servers: [origin], scopes_supported: ['learn:read'] }));
+        res.end(
+          JSON.stringify({
+            resource: `${origin}/api/mcp`,
+            authorization_servers: [origin],
+            scopes_supported: ['learn:read'],
+          }),
+        );
         return;
       }
-      if (u.pathname === '/.well-known/oauth-authorization-server' || u.pathname === '/.well-known/openid-configuration') {
+      if (
+        u.pathname === '/.well-known/oauth-authorization-server' ||
+        u.pathname === '/.well-known/openid-configuration'
+      ) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ issuer: origin, authorization_endpoint: `${origin}/connect`, token_endpoint: `${origin}/api/oauth/token` }));
+        res.end(
+          JSON.stringify({
+            issuer: origin,
+            authorization_endpoint: `${origin}/connect`,
+            token_endpoint: `${origin}/api/oauth/token`,
+          }),
+        );
         return;
       }
       if (u.pathname === '/.well-known/mcp/server-card.json') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ name: 'com.linearbits/linearbits', version: '2.2.0', tools: [{ name: 'search' }], resources: [] }));
+        res.end(
+          JSON.stringify({
+            name: 'com.linearbits/linearbits',
+            version: '2.2.0',
+            tools: [{ name: 'search' }],
+            resources: [],
+          }),
+        );
         return;
       }
       if (u.pathname === '/api/oauth/token') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ access_token: activeToken, refresh_token: 'lbr_2', expires_in: 3600, scope: 'learn:read' }));
+        res.end(
+          JSON.stringify({
+            access_token: activeToken,
+            refresh_token: 'lbr_2',
+            expires_in: 3600,
+            scope: 'learn:read',
+          }),
+        );
         return;
       }
       if (req.method === 'OPTIONS' && u.pathname === '/api/mcp') {
         res.writeHead(204, {
           'Access-Control-Allow-Origin': req.headers.origin || '*',
           'Access-Control-Allow-Methods': 'POST, GET, DELETE, OPTIONS',
-          'Access-Control-Allow-Headers': 'Accept, Authorization, Content-Type, MCP-Protocol-Version',
+          'Access-Control-Allow-Headers':
+            'Accept, Authorization, Content-Type, MCP-Protocol-Version',
         });
         res.end();
         return;
@@ -152,20 +182,29 @@ describe('StdioHttpBridge and doctor', () => {
             JSON.stringify({
               jsonrpc: '2.0',
               id: rpc.id,
-              result: { protocolVersion: '2025-11-25', serverInfo: { name: 'linearbits', version: '2.2.0' } },
+              result: {
+                protocolVersion: '2025-11-25',
+                serverInfo: { name: 'linearbits', version: '2.2.0' },
+              },
             }),
           );
           return;
         }
         if (rpc.method === 'tools/list') {
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { tools: [{ name: 'search' }] } }));
+          res.end(
+            JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { tools: [{ name: 'search' }] } }),
+          );
           return;
         }
         if (rpc.method === 'tools/call') {
           res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-          res.write('event: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1,"total":1}}\n\n');
-          res.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { isError: false, content: [{ type: 'text', text: 'ok' }] } })}\n\n`);
+          res.write(
+            'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1,"total":1}}\n\n',
+          );
+          res.write(
+            `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { isError: false, content: [{ type: 'text', text: 'ok' }] } })}\n\n`,
+          );
           res.end();
           return;
         }
@@ -207,9 +246,13 @@ describe('StdioHttpBridge and doctor', () => {
 
       const input = new PassThrough();
       const done = bridge.start(input);
-      input.write('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}\n');
+      input.write(
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}\n',
+      );
       input.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-      input.write('{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search","arguments":{"query":"dp"}}}\n');
+      input.write(
+        '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search","arguments":{"query":"dp"}}}\n',
+      );
       input.end();
       await done;
 
@@ -320,7 +363,9 @@ describe('StdioHttpBridge and doctor', () => {
       // 1. Fire 5 concurrent RPCs with a stale cached/stored token against strict single-use refresh server.
       await Promise.all(
         [1, 2, 3, 4, 5].map((id) =>
-          bridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list', params: {} })),
+          bridge.sendRequest(
+            JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list', params: {} }),
+          ),
         ),
       );
 
@@ -338,7 +383,11 @@ describe('StdioHttpBridge and doctor', () => {
           JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list', params: {} }),
         );
       }
-      assert.equal(tokenFileReads, readsBeforeWarm, 'warm RPC calls must not read tokens.json from disk');
+      assert.equal(
+        tokenFileReads,
+        readsBeforeWarm,
+        'warm RPC calls must not read tokens.json from disk',
+      );
       assert.equal(outputs.length, 8);
 
       // 3. Sibling IDE process rotates tokens.json on disk: 401 adopts the sibling's token with 0 refresh HTTP calls!
@@ -358,8 +407,14 @@ describe('StdioHttpBridge and doctor', () => {
         },
         tmpDir,
       );
-      await bridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list', params: {} }));
-      assert.equal(refreshCalls, 1, 'adopted sibling process rotated token without burning refresh token');
+      await bridge.sendRequest(
+        JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list', params: {} }),
+      );
+      assert.equal(
+        refreshCalls,
+        1,
+        'adopted sibling process rotated token without burning refresh token',
+      );
       assert.equal(outputs.at(-1).result?.id, 9);
 
       // 4. Separate refreshPromise vs authPromise: forceRefresh never piggybacks on in-flight non-forced authPromise.
@@ -419,7 +474,11 @@ describe('StdioHttpBridge and doctor', () => {
       assert.equal(forcedToken, 'lbj_fresh_gen4');
       releaseSlowRead();
       await nonForcedPromise;
-      assert.equal(bridge.cachedAuth.token, 'lbj_fresh_gen4', 'older authPromise did not clobber cachedAuth');
+      assert.equal(
+        bridge.cachedAuth.token,
+        'lbj_fresh_gen4',
+        'older authPromise did not clobber cachedAuth',
+      );
 
       // 5. Hung fetch times out cleanly with JSON-RPC error instead of stalling forever.
       const timeoutOutputs = [];
@@ -431,7 +490,9 @@ describe('StdioHttpBridge and doctor', () => {
         logger: () => {},
         fetchImpl: () => new Promise(() => {}),
       });
-      await hungBridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id: 99, method: 'tools/list' }));
+      await hungBridge.sendRequest(
+        JSON.stringify({ jsonrpc: '2.0', id: 99, method: 'tools/list' }),
+      );
       assert.equal(timeoutOutputs.length, 1);
       assert.equal(timeoutOutputs[0].id, 99);
       assert.match(timeoutOutputs[0].error.message, /timed out/i);
@@ -451,7 +512,6 @@ describe('StdioHttpBridge and doctor', () => {
     }
   });
 });
-
 
 function bridgeReturning(makeResponse, options = {}) {
   const lines = [];
@@ -562,7 +622,10 @@ describe('stdio framing', () => {
         jsonrpc: '2.0',
         id: 1,
         method: 'completion/complete',
-        params: { ref: { type: 'ref/prompt', name: 'continue_learning' }, argument: { name: 'courseId', value: '' } },
+        params: {
+          ref: { type: 'ref/prompt', name: 'continue_learning' },
+          argument: { name: 'courseId', value: '' },
+        },
       }),
     );
     await bridge.sendRequest(
@@ -640,7 +703,10 @@ describe('doctor', () => {
         if (!init.headers?.Authorization) {
           return new Response('', {
             status: 401,
-            headers: { 'WWW-Authenticate': 'Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource/api/mcp"' },
+            headers: {
+              'WWW-Authenticate':
+                'Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource/api/mcp"',
+            },
           });
         }
         const rpc = JSON.parse(init.body);
@@ -648,7 +714,10 @@ describe('doctor', () => {
           return Response.json({
             jsonrpc: '2.0',
             id: rpc.id,
-            result: { protocolVersion: '2025-11-25', serverInfo: { name: 'linearbits', version: '2.2.0' } },
+            result: {
+              protocolVersion: '2025-11-25',
+              serverInfo: { name: 'linearbits', version: '2.2.0' },
+            },
           });
         }
         toolListCalls += 1;
@@ -672,10 +741,7 @@ describe('doctor', () => {
       report.checks.find((c) => c.name === 'Authenticated tools/list').summary,
       /^2 tool\(s\) available/,
     );
-    assert.match(
-      report.checks.find((c) => c.name === 'MCP Server Card').summary,
-      /1 prompts/,
-    );
+    assert.match(report.checks.find((c) => c.name === 'MCP Server Card').summary, /1 prompts/);
 
     let failedListCalls = 0;
     const badAuthReport = await runDoctor({
@@ -717,7 +783,10 @@ describe('doctor', () => {
         if (!init.headers?.Authorization) {
           return new Response('', {
             status: 401,
-            headers: { 'WWW-Authenticate': 'Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource/api/mcp"' },
+            headers: {
+              'WWW-Authenticate':
+                'Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource/api/mcp"',
+            },
           });
         }
         const rpc = JSON.parse(init.body);
@@ -727,9 +796,18 @@ describe('doctor', () => {
     });
     assert.equal(failedListCalls, 0);
     assert.equal(badAuthReport.checks.find((c) => c.name === 'OAuth Protected Resource').ok, false);
-    assert.match(badAuthReport.checks.find((c) => c.name === 'OAuth Protected Resource').summary, /issuer mismatch/);
-    assert.match(badAuthReport.checks.find((c) => c.name === 'MCP Server Card').summary, /duplicate resource\(s\): r:\/\/dup/);
-    assert.match(badAuthReport.checks.find((c) => c.name === 'Authenticated initialize').summary, /HTTP 401/);
+    assert.match(
+      badAuthReport.checks.find((c) => c.name === 'OAuth Protected Resource').summary,
+      /issuer mismatch/,
+    );
+    assert.match(
+      badAuthReport.checks.find((c) => c.name === 'MCP Server Card').summary,
+      /duplicate resource\(s\): r:\/\/dup/,
+    );
+    assert.match(
+      badAuthReport.checks.find((c) => c.name === 'Authenticated initialize').summary,
+      /HTTP 401/,
+    );
   });
 
   it('reports a failed refresh as a check and keeps the others', async () => {

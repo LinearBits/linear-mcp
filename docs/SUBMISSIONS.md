@@ -10,6 +10,7 @@ This document covers releases and the public registries, directories and marketp
 4. The same workflow publishes to npm when the repository has an `NPM_TOKEN` secret. Without it, the run logs a warning and skips npm. Confirm the result with `npm view @linearbits/mcp version`.
 
 ## 1. npm Registry (`@linearbits/mcp`)
+
 To publish by hand instead of through the release workflow:
 
 1. Authenticate npm with publish access to `@linearbits`:
@@ -24,6 +25,7 @@ To publish by hand instead of through the release workflow:
    `package.json` includes `"mcpName": "com.linearbits/linearbits"`, which the Official MCP Registry validates automatically.
 
 ## 2. Official MCP Registry (`registry.modelcontextprotocol.io`)
+
 Feeds the **GitHub MCP Registry**, **VS Code MCP Gallery**, and downstream directories.
 
 1. Generate an Ed25519 domain keypair (once, stored at `~/.config/linearbits-mcp/registry-ed25519.pem`, mode `0600`):
@@ -42,6 +44,7 @@ Feeds the **GitHub MCP Registry**, **VS Code MCP Gallery**, and downstream direc
    Both forms accept `--key-file <path>` for a key stored elsewhere and `--skip-existing` to succeed when the version is already listed.
 
 ## 3. Anthropic Connectors Directory (Claude.ai & Claude Desktop)
+
 - **Server URL:** `https://linearbits.com/api/mcp`
 - **Auth:** OAuth 2.1 + PKCE S256 (DCR + CIMD)
 - **Documentation URL:** `https://linearbits.com/mcp`
@@ -52,20 +55,24 @@ Feeds the **GitHub MCP Registry**, **VS Code MCP Gallery**, and downstream direc
 - **Claude Code Marketplace:** `claude plugin marketplace add LinearBits/linear-mcp`
 
 ## 4. OpenAI / ChatGPT Connectors & Apps Directory
+
 - **Server URL:** `https://linearbits.com/api/mcp`
 - **Auth:** OAuth 2.1 + PKCE S256 (supports public DCR, CIMD, and confidential DCR `client_secret_basic`/`client_secret_post`)
 - **Deep Research Tools:** Read-only `search` (`{query}`) and `fetch` (`{id}`) tools included under `learn:read`
 - **Documentation / Privacy / Terms:** `https://linearbits.com/mcp`, `https://linearbits.com/privacy`, `https://linearbits.com/terms`
 
 ## 5. Smithery (`smithery.ai`)
+
 - Submit remote URL `https://linearbits.com/api/mcp` or GitHub repo `https://github.com/LinearBits/linear-mcp`.
 - Auto-discovers `https://linearbits.com/.well-known/mcp/server-card.json` and `smithery.yaml`.
 
 ## 6. Glama (`glama.ai/mcp/servers`)
+
 - Submit `https://github.com/LinearBits/linear-mcp`.
 - Ownership claim verified automatically via `glama.json` (`maintainers: ["ahmedsamirahmedsamir"]`).
 
 ## 7. Cursor Directory, PulseMCP, MCP.so & Awesome Lists
+
 - **Cursor Directory:** `https://linearbits.com/api/mcp` + one-click deeplink from `README.md`.
 - **Google Gemini CLI Extensions Gallery:** `https://github.com/LinearBits/linear-mcp` (`gemini-extension.json` uses `httpUrl`).
 - **Antigravity Plugin:** `plugins/antigravity/` (`plugin.json` + `mcp_config.json` + `skills/linearbits/SKILL.md`).

@@ -238,7 +238,6 @@ describe('OAuth 2.1 PKCE + DCR client flow', () => {
   });
 });
 
-
 function storedRecord(overrides = {}) {
   return {
     clientId: 'c1',
@@ -337,7 +336,8 @@ describe('login callback server', () => {
         logger: () => {},
         fetchImpl: async (url) => {
           const u = String(url);
-          if (u.includes('/.well-known/oauth-protected-resource')) return new Response('', { status: 404 });
+          if (u.includes('/.well-known/oauth-protected-resource'))
+            return new Response('', { status: 404 });
           if (u.includes('/.well-known/')) {
             return Response.json({
               authorization_endpoint: 'https://linearbits.com/connect',

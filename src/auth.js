@@ -339,7 +339,9 @@ export async function loginWithOAuth({
     timeoutMs: httpTimeoutMs,
   });
   if (!authServer.registration_endpoint) {
-    throw new Error('Authorization server does not advertise a Dynamic Client Registration endpoint');
+    throw new Error(
+      'Authorization server does not advertise a Dynamic Client Registration endpoint',
+    );
   }
 
   const state = crypto.randomBytes(24).toString('base64url');
@@ -466,7 +468,10 @@ export async function loginWithOAuth({
       authServer.token_endpoint,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/json',
+        },
         body: tokenForm.toString(),
       },
       httpTimeoutMs,
@@ -558,4 +563,3 @@ export async function resolveAccessToken({
   });
   return { token: fresh.accessToken, kind: 'oauth', record: fresh };
 }
-

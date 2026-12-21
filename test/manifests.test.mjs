@@ -33,7 +33,9 @@ describe('Ecosystem manifests, deeplinks, and .mcpb bundle', () => {
     const cursor = buildCursorDeeplink('https://linearbits.com/api/mcp');
     const cursorUrl = new URL(cursor);
     assert.equal(cursorUrl.searchParams.get('name'), 'linearbits');
-    const decoded = JSON.parse(Buffer.from(cursorUrl.searchParams.get('config'), 'base64').toString('utf8'));
+    const decoded = JSON.parse(
+      Buffer.from(cursorUrl.searchParams.get('config'), 'base64').toString('utf8'),
+    );
     assert.deepEqual(decoded, { url: 'https://linearbits.com/api/mcp' });
 
     const vscode = buildVSCodeDeeplink('https://linearbits.com/api/mcp');
@@ -54,14 +56,24 @@ describe('Ecosystem manifests, deeplinks, and .mcpb bundle', () => {
       const { size } = buildMcpbBundle(out);
       assert.ok(size > 1000);
       const listing = execFileSync('unzip', ['-l', out], { encoding: 'utf8' });
-      for (const expected of ['manifest.json', 'icon.svg', 'bin/linearbits-mcp.js', 'src/bridge.js', 'src/auth.js']) {
+      for (const expected of [
+        'manifest.json',
+        'icon.svg',
+        'bin/linearbits-mcp.js',
+        'src/bridge.js',
+        'src/auth.js',
+      ]) {
         assert.ok(listing.includes(expected), `missing ${expected} in .mcpb archive`);
       }
       fs.mkdirSync(unpackDir, { recursive: true });
       execFileSync('unzip', ['-q', out, '-d', unpackDir]);
-      const ver = execFileSync(process.execPath, [path.join(unpackDir, 'bin', 'linearbits-mcp.js'), '--version'], {
-        encoding: 'utf8',
-      }).trim();
+      const ver = execFileSync(
+        process.execPath,
+        [path.join(unpackDir, 'bin', 'linearbits-mcp.js'), '--version'],
+        {
+          encoding: 'utf8',
+        },
+      ).trim();
       assert.match(ver, /^\d+\.\d+\.\d+/);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -93,13 +105,23 @@ describe('Ecosystem manifests, deeplinks, and .mcpb bundle', () => {
       if (url.endsWith('/api/mcp')) {
         return new Response('', {
           status: 401,
-          headers: { 'www-authenticate': 'Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource/api/mcp"' },
+          headers: {
+            'www-authenticate':
+              'Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource/api/mcp"',
+          },
         });
       }
-      return new Response(JSON.stringify({ resource: 'https://example.test/api/mcp', issuer: 'https://example.test', authorization_endpoint: 'https://example.test/connect' }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+      return new Response(
+        JSON.stringify({
+          resource: 'https://example.test/api/mcp',
+          issuer: 'https://example.test',
+          authorization_endpoint: 'https://example.test/connect',
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
     };
     const report = await runDoctor({
       mcpUrl: 'https://example.test/api/mcp',

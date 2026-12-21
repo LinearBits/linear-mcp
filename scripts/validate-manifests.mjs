@@ -30,7 +30,11 @@ export function validateAllManifests() {
   const pkg = readJson('package.json');
   const version = pkg.version;
   assert.match(version, /^\d+\.\d+\.\d+/);
-  assert.equal(PACKAGE_VERSION, version, 'src/constants.js PACKAGE_VERSION must match package.json');
+  assert.equal(
+    PACKAGE_VERSION,
+    version,
+    'src/constants.js PACKAGE_VERSION must match package.json',
+  );
   assert.equal(pkg.name, '@linearbits/mcp');
   assert.equal(pkg.mcpName, SERVER_REGISTRY_NAME);
 
@@ -47,7 +51,10 @@ export function validateAllManifests() {
   const server = readJson('server.json');
   assert.equal(server.name, SERVER_REGISTRY_NAME);
   assert.equal(server.version, version);
-  assert.ok(server.description.length <= 100, `server.json description must be <= 100 chars (got ${server.description.length})`);
+  assert.ok(
+    server.description.length <= 100,
+    `server.json description must be <= 100 chars (got ${server.description.length})`,
+  );
   assert.equal(server.remotes[0].type, 'streamable-http');
   assert.equal(server.remotes[0].url, DEFAULT_MCP_URL);
   assert.equal(server.packages[0].registryType, 'npm');
@@ -119,7 +126,11 @@ export function validateAllManifests() {
   // 8. Skills & docs consistency
   const rootSkill = readText('skills/linearbits/SKILL.md');
   const agySkill = readText('plugins/antigravity/skills/linearbits/SKILL.md');
-  assert.equal(rootSkill, agySkill, 'Antigravity SKILL.md must stay in sync with skills/linearbits/SKILL.md');
+  assert.equal(
+    rootSkill,
+    agySkill,
+    'Antigravity SKILL.md must stay in sync with skills/linearbits/SKILL.md',
+  );
 
   const readme = readText('README.md');
   const geminiDoc = readText(gemini.contextFileName);
@@ -139,4 +150,3 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const res = validateAllManifests();
   process.stdout.write(`Validated all ${res.validated} ecosystem manifests (v${res.version})\n`);
 }
-

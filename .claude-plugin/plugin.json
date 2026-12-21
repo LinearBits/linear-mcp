@@ -9,15 +9,7 @@
   "homepage": "https://linearbits.com/mcp",
   "repository": "https://github.com/LinearBits/linear-mcp",
   "license": "MIT",
-  "keywords": [
-    "linearbits",
-    "learning",
-    "coding-interviews",
-    "study-plans",
-    "jobs",
-    "erp",
-    "mcp"
-  ],
+  "keywords": ["linearbits", "learning", "coding-interviews", "study-plans", "jobs", "erp", "mcp"],
   "mcpServers": {
     "linearbits": {
       "type": "http",
@@ -25,4 +17,3 @@
     }
   }
 }
-

@@ -10,7 +10,12 @@ import { fileURLToPath } from 'node:url';
 import { writeTokenStore } from '../src/auth.js';
 import { PACKAGE_VERSION } from '../src/constants.js';
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'linearbits-mcp.js');
+const BIN = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  'bin',
+  'linearbits-mcp.js',
+);
 
 const execFileAsync = promisify(execFile);
 
@@ -97,7 +102,9 @@ describe('linearbits-mcp CLI', () => {
         configDir,
       );
 
-      const statusJson = JSON.parse(runCli(['status', '--json', '--url', mcpUrl, '--config-dir', configDir]));
+      const statusJson = JSON.parse(
+        runCli(['status', '--json', '--url', mcpUrl, '--config-dir', configDir]),
+      );
       assert.equal(statusJson.oauthConnected, true);
       assert.equal(statusJson.scopes, 'learn:read');
       assert.equal(statusJson.expiresAt, new Date(expiresAt).toISOString());
@@ -122,7 +129,14 @@ describe('linearbits-mcp CLI', () => {
         },
         configDir,
       );
-      const localLogout = await runCliAsync(['logout', '--local-only', '--url', mcpUrl, '--config-dir', configDir]);
+      const localLogout = await runCliAsync([
+        'logout',
+        '--local-only',
+        '--url',
+        mcpUrl,
+        '--config-dir',
+        configDir,
+      ]);
       assert.match(localLogout, /Cleared stored/);
       assert.equal(revoked.length, 1);
     } finally {
@@ -141,9 +155,19 @@ describe('linearbits-mcp CLI', () => {
 
       const desktopPath =
         process.platform === 'darwin'
-          ? path.join(fakeHome, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+          ? path.join(
+              fakeHome,
+              'Library',
+              'Application Support',
+              'Claude',
+              'claude_desktop_config.json',
+            )
           : process.platform === 'win32'
-            ? path.join(process.env.APPDATA || path.join(fakeHome, 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json')
+            ? path.join(
+                process.env.APPDATA || path.join(fakeHome, 'AppData', 'Roaming'),
+                'Claude',
+                'claude_desktop_config.json',
+              )
             : path.join(fakeHome, '.config', 'Claude', 'claude_desktop_config.json');
       if (process.platform !== 'win32') {
         const cfg = JSON.parse(fs.readFileSync(desktopPath, 'utf8'));
@@ -172,9 +196,13 @@ describe('linearbits-mcp CLI', () => {
 
     try {
       const reply = await new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, [BIN, 'serve', '--url', mcpUrl, '--token', 'pat_stdio'], {
-          stdio: ['pipe', 'pipe', 'pipe'],
-        });
+        const child = spawn(
+          process.execPath,
+          [BIN, 'serve', '--url', mcpUrl, '--token', 'pat_stdio'],
+          {
+            stdio: ['pipe', 'pipe', 'pipe'],
+          },
+        );
         let stdout = '';
         let stderr = '';
         child.stdout.on('data', (d) => {

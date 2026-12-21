@@ -254,7 +254,11 @@ export class StdioHttpBridge {
       this.emitError(null, -32700, 'Parse error');
       return;
     }
-    if (parsed === null || typeof parsed !== 'object' || (Array.isArray(parsed) && !parsed.length)) {
+    if (
+      parsed === null ||
+      typeof parsed !== 'object' ||
+      (Array.isArray(parsed) && !parsed.length)
+    ) {
       this.emitError(null, -32600, 'Invalid Request');
       return;
     }
@@ -301,8 +305,7 @@ export class StdioHttpBridge {
           timer = null;
         }
       };
-      const raceTimeout = (promise) =>
-        raceWithSignal(promise, controller.signal, makeTimeoutError);
+      const raceTimeout = (promise) => raceWithSignal(promise, controller.signal, makeTimeoutError);
       touchTimeout();
       try {
         const res = await raceTimeout(
@@ -420,7 +423,9 @@ export class StdioHttpBridge {
       if (awaiting.size > 0) {
         failAwaiting(message);
       } else {
-        this.logger(`[linearbits-mcp] ${expectsReply ? 'stream' : 'notification'} error: ${message}`);
+        this.logger(
+          `[linearbits-mcp] ${expectsReply ? 'stream' : 'notification'} error: ${message}`,
+        );
       }
     } finally {
       attempt?.clearAttemptTimeout();
@@ -472,4 +477,3 @@ export class StdioHttpBridge {
     });
   }
 }
-

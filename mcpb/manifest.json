@@ -46,14 +46,7 @@
       "required": false
     }
   },
-  "keywords": [
-    "linearbits",
-    "learning",
-    "coding-interviews",
-    "study-plans",
-    "jobs",
-    "erp"
-  ],
+  "keywords": ["linearbits", "learning", "coding-interviews", "study-plans", "jobs", "erp"],
   "compatibility": {
     "claude_desktop": ">=0.10.0",
     "platforms": ["darwin", "win32", "linux"],
@@ -62,4 +55,3 @@
     }
   }
 }
-

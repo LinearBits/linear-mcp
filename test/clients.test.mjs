@@ -40,12 +40,16 @@ describe('Universal LLM client config installer', () => {
       assert.equal(results.length, 11);
 
       // Cursor preserved existing server and added linearbits
-      const cursorCfg = JSON.parse(fs.readFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8'));
+      const cursorCfg = JSON.parse(
+        fs.readFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8'),
+      );
       assert.equal(cursorCfg.mcpServers.existing.url, 'https://other.example/mcp');
       assert.equal(cursorCfg.mcpServers.linearbits.url, 'https://linearbits.com/api/mcp');
 
       // Gemini CLI uses httpUrl
-      const geminiCfg = JSON.parse(fs.readFileSync(path.join(fakeHome, '.gemini', 'settings.json'), 'utf8'));
+      const geminiCfg = JSON.parse(
+        fs.readFileSync(path.join(fakeHome, '.gemini', 'settings.json'), 'utf8'),
+      );
       assert.equal(geminiCfg.mcpServers.linearbits.httpUrl, 'https://linearbits.com/api/mcp');
 
       // Antigravity & Windsurf use serverUrl
@@ -85,7 +89,6 @@ describe('Universal LLM client config installer', () => {
   });
 });
 
-
 describe('client config writes', () => {
   it('configures the remaining clients when one config cannot be parsed', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-partial-'));
@@ -106,29 +109,33 @@ describe('client config writes', () => {
     }
   });
 
-  it('creates private files, keeps an existing mode, and writes through symlinks', {
-    skip: process.platform === 'win32' && 'POSIX modes only',
-  }, () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-atomic-'));
-    try {
-      const mode = (f) => fs.statSync(f).mode & 0o777;
-      const fresh = path.join(dir, 'fresh.json');
-      writeFileAtomic(fresh, 'a');
-      assert.equal(mode(fresh), 0o600);
-      const real = path.join(dir, 'real.json');
-      fs.writeFileSync(real, 'old');
-      fs.chmodSync(real, 0o644);
-      const link = path.join(dir, 'link.json');
-      fs.symlinkSync(real, link);
-      writeFileAtomic(link, 'new');
-      assert.ok(fs.lstatSync(link).isSymbolicLink());
-      assert.equal(fs.readFileSync(real, 'utf8'), 'new');
-      assert.equal(mode(real), 0o644);
-      assert.deepEqual(fs.readdirSync(dir).sort(), ['fresh.json', 'link.json', 'real.json']);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  it(
+    'creates private files, keeps an existing mode, and writes through symlinks',
+    {
+      skip: process.platform === 'win32' && 'POSIX modes only',
+    },
+    () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-atomic-'));
+      try {
+        const mode = (f) => fs.statSync(f).mode & 0o777;
+        const fresh = path.join(dir, 'fresh.json');
+        writeFileAtomic(fresh, 'a');
+        assert.equal(mode(fresh), 0o600);
+        const real = path.join(dir, 'real.json');
+        fs.writeFileSync(real, 'old');
+        fs.chmodSync(real, 0o644);
+        const link = path.join(dir, 'link.json');
+        fs.symlinkSync(real, link);
+        writeFileAtomic(link, 'new');
+        assert.ok(fs.lstatSync(link).isSymbolicLink());
+        assert.equal(fs.readFileSync(real, 'utf8'), 'new');
+        assert.equal(mode(real), 0o644);
+        assert.deepEqual(fs.readdirSync(dir).sort(), ['fresh.json', 'link.json', 'real.json']);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it('uses Windows APPDATA for Zed, supports local bridge entries, deduplicates targets, and uninstalls cleanly', () => {
     const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-uninstall-'));
@@ -142,7 +149,10 @@ describe('client config writes', () => {
       assert.ok(winZed.configPath.includes('AppData'));
 
       const opts = { platform: 'darwin', home: fakeHome, env: {} };
-      const localBridge = { command: '/usr/local/bin/node', args: ['/opt/linear-mcp/bin/linearbits-mcp.js'] };
+      const localBridge = {
+        command: '/usr/local/bin/node',
+        args: ['/opt/linear-mcp/bin/linearbits-mcp.js'],
+      };
       const installed = installClients({
         ...opts,
         targets: ['claude-desktop', 'cursor', 'cursor', 'zed', 'codex'],
@@ -152,12 +162,20 @@ describe('client config writes', () => {
 
       const desktopCfg = JSON.parse(
         fs.readFileSync(
-          path.join(fakeHome, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json'),
+          path.join(
+            fakeHome,
+            'Library',
+            'Application Support',
+            'Claude',
+            'claude_desktop_config.json',
+          ),
           'utf8',
         ),
       );
       assert.equal(desktopCfg.mcpServers.linearbits.command, '/usr/local/bin/node');
-      assert.deepEqual(desktopCfg.mcpServers.linearbits.args, ['/opt/linear-mcp/bin/linearbits-mcp.js']);
+      assert.deepEqual(desktopCfg.mcpServers.linearbits.args, [
+        '/opt/linear-mcp/bin/linearbits-mcp.js',
+      ]);
 
       const zedCfg = JSON.parse(
         fs.readFileSync(path.join(fakeHome, '.config', 'zed', 'settings.json'), 'utf8'),
@@ -194,8 +212,14 @@ describe('client config writes', () => {
         targets: ['claude-desktop', 'cursor', 'zed', 'codex'],
       });
       assert.ok(uninstallResults.every((r) => r.removed));
-      assert.equal(JSON.parse(fs.readFileSync(cursorPath, 'utf8')).mcpServers.linearbits, undefined);
-      assert.equal(JSON.parse(fs.readFileSync(cursorPath, 'utf8')).mcpServers.keep.url, 'https://keep.example/mcp');
+      assert.equal(
+        JSON.parse(fs.readFileSync(cursorPath, 'utf8')).mcpServers.linearbits,
+        undefined,
+      );
+      assert.equal(
+        JSON.parse(fs.readFileSync(cursorPath, 'utf8')).mcpServers.keep.url,
+        'https://keep.example/mcp',
+      );
       assert.ok(!fs.readFileSync(codexPath, 'utf8').includes('linearbits'));
     } finally {
       fs.rmSync(fakeHome, { recursive: true, force: true });

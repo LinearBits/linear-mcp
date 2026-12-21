@@ -23,11 +23,14 @@ function readRawPrivateHex(keyPath) {
 function main() {
   const remoteOnly = process.argv.includes('--remote-only');
   const keyIdx = process.argv.indexOf('--key-file');
-  const keyPath = keyIdx !== -1 && process.argv[keyIdx + 1] ? process.argv[keyIdx + 1] : defaultKeyPath();
+  const keyPath =
+    keyIdx !== -1 && process.argv[keyIdx + 1] ? process.argv[keyIdx + 1] : defaultKeyPath();
   const domain = 'linearbits.com';
 
   if (!fs.existsSync(keyPath)) {
-    throw new Error(`Missing Ed25519 key at ${keyPath}. Run \`node scripts/setup-registry-auth.mjs\` first.`);
+    throw new Error(
+      `Missing Ed25519 key at ${keyPath}. Run \`node scripts/setup-registry-auth.mjs\` first.`,
+    );
   }
 
   const privHex = readRawPrivateHex(keyPath);
@@ -36,10 +39,14 @@ function main() {
     fs.chmodSync(tmpDir, 0o700);
     const hexKeyPath = path.join(tmpDir, 'key.hex');
     fs.writeFileSync(hexKeyPath, privHex, { mode: 0o600 });
-    execFileSync('mcp-publisher', ['login', 'http', `-domain=${domain}`, `-private-key-file=${hexKeyPath}`], {
-      cwd: ROOT,
-      stdio: 'inherit',
-    });
+    execFileSync(
+      'mcp-publisher',
+      ['login', 'http', `-domain=${domain}`, `-private-key-file=${hexKeyPath}`],
+      {
+        cwd: ROOT,
+        stdio: 'inherit',
+      },
+    );
 
     const publishArgs = ['publish'];
     if (process.argv.includes('--skip-existing')) publishArgs.push('--skip-existing');

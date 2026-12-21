@@ -14,6 +14,6 @@
     "**/*.generated.ts",
     "**/package-lock.json",
     "preview/**",
-    "assets/**"
-  ]
+    "assets/**",
+  ],
 }

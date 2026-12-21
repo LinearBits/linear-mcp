@@ -22,15 +22,7 @@
       "homepage": "https://linearbits.com/mcp",
       "repository": "https://github.com/LinearBits/linear-mcp",
       "license": "MIT",
-      "keywords": [
-        "linearbits",
-        "mcp",
-        "learning",
-        "interviews",
-        "jobs",
-        "erp"
-      ]
+      "keywords": ["linearbits", "mcp", "learning", "interviews", "jobs", "erp"]
     }
   ]
 }
-

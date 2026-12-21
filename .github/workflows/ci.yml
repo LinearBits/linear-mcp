@@ -30,4 +30,3 @@ jobs:
           node bin/linearbits-mcp.js --version
           node bin/linearbits-mcp.js --help >/dev/null
           node bin/linearbits-mcp.js deeplinks
-

@@ -18,15 +18,15 @@ This repository holds the connection guides, the plugin and extension manifests,
 
 ## What you can ask
 
-| Ask your assistant | It uses | Permission |
-| --- | --- | --- |
-| "What should I study next?" | `get_learning_progress`, `get_course_evidence` | `learn:read` |
-| "Explain what this problem asks. Don't show the solution." | `search_learning`, `get_problem` | `learn:read` |
-| "Which skills am I weakest at?" | `get_skill_mastery` | `learn:read` |
-| "Save a study plan with these five graph problems." | `create_study_plan` | `learn:write` |
-| "Add this summary to my graphs canvas." | `list_canvases`, `append_canvas_note` | `workspace:write` |
-| "Which job applications need a follow-up?" | `get_pipeline_summary` | `jobs:read` |
-| "Find this customer's invoices in my shop." | `list_erp_workspaces`, `search_erp` | `erp:read` |
+| Ask your assistant                                         | It uses                                        | Permission        |
+| ---------------------------------------------------------- | ---------------------------------------------- | ----------------- |
+| "What should I study next?"                                | `get_learning_progress`, `get_course_evidence` | `learn:read`      |
+| "Explain what this problem asks. Don't show the solution." | `search_learning`, `get_problem`               | `learn:read`      |
+| "Which skills am I weakest at?"                            | `get_skill_mastery`                            | `learn:read`      |
+| "Save a study plan with these five graph problems."        | `create_study_plan`                            | `learn:write`     |
+| "Add this summary to my graphs canvas."                    | `list_canvases`, `append_canvas_note`          | `workspace:write` |
+| "Which job applications need a follow-up?"                 | `get_pipeline_summary`                         | `jobs:read`       |
+| "Find this customer's invoices in my shop."                | `list_erp_workspaces`, `search_erp`            | `erp:read`        |
 
 The server also offers six ready-made prompts, which some clients show as slash commands: `continue_learning`, `debug_problem`, `build_study_plan`, `plan_job_search`, `prepare_for_role` and `draft_follow_up`. See [all tools by permission](#permissions--tool-catalog).
 
@@ -66,6 +66,7 @@ The installer changes only the `linearbits` entry in each file. Restart the clie
 ## Install by Client
 
 ### Claude Code
+
 ```bash
 # Streamable HTTP with OAuth 2.1
 claude mcp add --transport http linearbits https://linearbits.com/api/mcp
@@ -76,8 +77,10 @@ claude plugin install linearbits@linearbits
 ```
 
 ### Claude Desktop
+
 1. **Recommended:** Download [`linearbits.mcpb`](https://github.com/LinearBits/linear-mcp/releases/latest/download/linearbits.mcpb) and double-click it, or drag it into Claude Desktop → Settings → Extensions. Version 1.0.0 of this file can open an incomplete sign-in address on Windows. If sign-in fails there, enter a Personal Access Token in the extension's settings.
 2. **Or** clone this repository and add the bridge to `claude_desktop_config.json`, with the absolute path of your clone:
+
 ```json
 {
   "mcpServers": {
@@ -88,10 +91,13 @@ claude plugin install linearbits@linearbits
   }
 }
 ```
+
 On first use, the bridge opens your browser for OAuth 2.1 sign-in and [stores the tokens](#where-files-are-stored) on your computer. You can also set `LINEARBITS_MCP_TOKEN` to a scoped token from **Profile → Integrations → LinearBits MCP Hub**.
 
 ### Cursor
+
 Add to `.cursor/mcp.json` or `~/.cursor/mcp.json`:
+
 ```json
 {
   "mcpServers": {
@@ -103,7 +109,9 @@ Add to `.cursor/mcp.json` or `~/.cursor/mcp.json`:
 ```
 
 ### VS Code / GitHub Copilot
+
 Add to `.vscode/mcp.json`:
+
 ```json
 {
   "servers": {
@@ -116,10 +124,13 @@ Add to `.vscode/mcp.json`:
 ```
 
 ### OpenAI Codex CLI
+
 ```bash
 codex mcp add linearbits --url https://linearbits.com/api/mcp
 ```
+
 Or in `~/.codex/config.toml`:
+
 ```toml
 [mcp_servers.linearbits]
 url = "https://linearbits.com/api/mcp"
@@ -128,10 +139,13 @@ url = "https://linearbits.com/api/mcp"
 ```
 
 ### Google Gemini CLI
+
 ```bash
 gemini extensions install https://github.com/LinearBits/linear-mcp
 ```
+
 Or in `~/.gemini/settings.json` (Gemini CLI uses `httpUrl`):
+
 ```json
 {
   "mcpServers": {
@@ -143,7 +157,9 @@ Or in `~/.gemini/settings.json` (Gemini CLI uses `httpUrl`):
 ```
 
 ### Antigravity
+
 Add to `~/.gemini/antigravity/mcp_config.json` (or copy `plugins/antigravity/` into `~/.gemini/config/plugins/linearbits`):
+
 ```json
 {
   "mcpServers": {
@@ -155,7 +171,9 @@ Add to `~/.gemini/antigravity/mcp_config.json` (or copy `plugins/antigravity/` i
 ```
 
 ### Windsurf
+
 Add to `~/.codeium/windsurf/mcp_config.json`:
+
 ```json
 {
   "mcpServers": {
@@ -167,7 +185,9 @@ Add to `~/.codeium/windsurf/mcp_config.json`:
 ```
 
 ### Zed
+
 Clone this repository, then add to `~/.config/zed/settings.json`:
+
 ```json
 {
   "context_servers": {
@@ -182,7 +202,9 @@ Clone this repository, then add to `~/.config/zed/settings.json`:
 ```
 
 ### Cline / Roo Code
+
 Add to `cline_mcp_settings.json`:
+
 ```json
 {
   "mcpServers": {
@@ -214,49 +236,49 @@ Most clients connect to the endpoint directly and handle sign-in themselves. Cla
 
 Run each command as `node bin/linearbits-mcp.js <command>` from your clone.
 
-| Command | Description | Options |
-| --- | --- | --- |
-| `serve` (default) | Run the stdio ↔ Streamable HTTP bridge | `--token`, `--config-dir` |
-| `install [client...]` | Add LinearBits to detected or named clients | `--all`, `--client`, `--local`, `--dry-run`, `--token` |
-| `uninstall [client...]` | Remove the `linearbits` entry from client configs | `--all`, `--client`, `--dry-run` |
-| `login` | Sign in through your browser | `--scopes`, `--config-dir` |
-| `logout` | Revoke the server grant and delete stored sign-in | `--local-only`, `--config-dir` |
-| `status` | Show the endpoint, token state, scopes and expiry | `--json`, `--token`, `--config-dir` |
-| `doctor` | Check OAuth metadata, server card, CORS preflight and, if signed in, live `initialize` and `tools/list` | `--json`, `--token`, `--config-dir` |
-| `deeplinks` | Print one-click install links for Cursor and VS Code | |
-| `help` | Print usage | |
+| Command                 | Description                                                                                             | Options                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `serve` (default)       | Run the stdio ↔ Streamable HTTP bridge                                                                  | `--token`, `--config-dir`                              |
+| `install [client...]`   | Add LinearBits to detected or named clients                                                             | `--all`, `--client`, `--local`, `--dry-run`, `--token` |
+| `uninstall [client...]` | Remove the `linearbits` entry from client configs                                                       | `--all`, `--client`, `--dry-run`                       |
+| `login`                 | Sign in through your browser                                                                            | `--scopes`, `--config-dir`                             |
+| `logout`                | Revoke the server grant and delete stored sign-in                                                       | `--local-only`, `--config-dir`                         |
+| `status`                | Show the endpoint, token state, scopes and expiry                                                       | `--json`, `--token`, `--config-dir`                    |
+| `doctor`                | Check OAuth metadata, server card, CORS preflight and, if signed in, live `initialize` and `tools/list` | `--json`, `--token`, `--config-dir`                    |
+| `deeplinks`             | Print one-click install links for Cursor and VS Code                                                    |                                                        |
+| `help`                  | Print usage                                                                                             |                                                        |
 
 Every command accepts `--url <endpoint>`. `--version` and `--help` work on their own. See the [CLI reference](docs/CLI.md) for each option and exit code.
 
 ## Environment variables
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `LINEARBITS_MCP_URL` | `https://linearbits.com/api/mcp` | Endpoint to use, for example on a self-hosted platform. `--url` wins |
-| `LINEARBITS_MCP_TOKEN` | none | Personal Access Token. Skips the browser sign-in. `--token` wins |
-| `LINEARBITS_MCP_CONFIG_DIR` | see [below](#where-files-are-stored) | Folder for stored sign-ins. `--config-dir` wins |
+| Variable                    | Default                                      | Purpose                                                                                                         |
+| --------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `LINEARBITS_MCP_URL`        | `https://linearbits.com/api/mcp`             | Endpoint to use, for example on a self-hosted platform. `--url` wins                                            |
+| `LINEARBITS_MCP_TOKEN`      | none                                         | Personal Access Token. Skips the browser sign-in. `--token` wins                                                |
+| `LINEARBITS_MCP_CONFIG_DIR` | see [below](#where-files-are-stored)         | Folder for stored sign-ins. `--config-dir` wins                                                                 |
 | `LINEARBITS_MCP_TIMEOUT_MS` | `30000` for the bridge, `15000` for `doctor` | How long to wait for the server, in milliseconds. The released 1.0.0 `.mcpb` file has no limit and ignores this |
 
 ## Where files are stored
 
-| File | Contents |
-| --- | --- |
+| File                                   | Contents                                                                                                                                                 |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `~/.config/linearbits-mcp/tokens.json` | OAuth tokens for each endpoint, readable only by you (`0600`). `$XDG_CONFIG_HOME` replaces `~/.config` when set. Windows uses `%APPDATA%\linearbits-mcp` |
-| Your client's configuration file | The `linearbits` entry that `install` writes |
+| Your client's configuration file       | The `linearbits` entry that `install` writes                                                                                                             |
 
 If you pass `--token` or set `LINEARBITS_MCP_TOKEN` while running `install`, the token is written in plain text into each client's configuration file. Codex is the exception: its entry names the variable instead.
 
 ## Permissions & Tool Catalog
 
-| Scope | Mode | Tools |
-| --- | --- | --- |
-| `learn:read` | Read-only | `search`, `fetch`, `search_learning`, `get_learning_progress`, `get_course_evidence`, `get_course_overview`, `get_lesson`, `get_problem`, `get_problem_solutions`, `get_skill_mastery`, `list_study_plans`, `get_study_plan`, `list_credentials` |
-| `learn:write` | Write (opt-in) | `save_problem_bookmark`, `create_study_plan` |
-| `workspace:read` | Read-only | `search_workspace`, `list_canvases`, `get_canvas`, `list_bookings`, `list_tickets` |
-| `workspace:write` | Write (opt-in) | `create_canvas`, `append_canvas_note` |
-| `erp:read` | Read-only | `list_erp_workspaces`, `search_erp` |
-| `jobs:read` | Read-only | `search_jobs` *(deprecated)*, `get_job`, `list_matches`, `list_applications`, `get_application`, `get_pipeline_summary`, `get_preferences`, `get_credits`, `get_setup_status`, `list_unread_mail`, `list_resumes`, `get_resume`, `list_cover_letters`, `list_answers` |
-| `jobs:write` | Write (opt-in) | `save_job`, `decide_match`, `set_autopilot` *(deprecated; `running=false` only)*, `update_application_note` |
+| Scope             | Mode           | Tools                                                                                                                                                                                                                                                                 |
+| ----------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `learn:read`      | Read-only      | `search`, `fetch`, `search_learning`, `get_learning_progress`, `get_course_evidence`, `get_course_overview`, `get_lesson`, `get_problem`, `get_problem_solutions`, `get_skill_mastery`, `list_study_plans`, `get_study_plan`, `list_credentials`                      |
+| `learn:write`     | Write (opt-in) | `save_problem_bookmark`, `create_study_plan`                                                                                                                                                                                                                          |
+| `workspace:read`  | Read-only      | `search_workspace`, `list_canvases`, `get_canvas`, `list_bookings`, `list_tickets`                                                                                                                                                                                    |
+| `workspace:write` | Write (opt-in) | `create_canvas`, `append_canvas_note`                                                                                                                                                                                                                                 |
+| `erp:read`        | Read-only      | `list_erp_workspaces`, `search_erp`                                                                                                                                                                                                                                   |
+| `jobs:read`       | Read-only      | `search_jobs` _(deprecated)_, `get_job`, `list_matches`, `list_applications`, `get_application`, `get_pipeline_summary`, `get_preferences`, `get_credits`, `get_setup_status`, `list_unread_mail`, `list_resumes`, `get_resume`, `list_cover_letters`, `list_answers` |
+| `jobs:write`      | Write (opt-in) | `save_job`, `decide_match`, `set_autopilot` _(deprecated; `running=false` only)_, `update_application_note`                                                                                                                                                           |
 
 Your assistant sees only the tools that match the scopes you approved and the products your account can use. The ERP tools need a verified email address. Resources (`linearbits://learn/...`, `linearbits://workspace/...`, `linearbits://erp/...`, `linearbits://jobs/...`) and argument completion follow the same scopes.
 
@@ -280,40 +302,40 @@ Approving a match with `decide_match` spends one AI Apply credit. `save_job` onl
 
 Start with `node bin/linearbits-mcp.js doctor`. It prints `✓` for a passed check, `✗` for a failure and `○` for a check it skipped because you are not signed in.
 
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| `npm error 404` for `@linearbits/mcp` | The npm package is not published | Use the [clone or the `.mcpb` file](#universal-auto-installer-cli) |
-| `OAuth authorization failed: access_denied` | Someone chose **Cancel** on the approval page | Run `login` again and choose **Allow access**, or set `LINEARBITS_MCP_TOKEN` |
-| `Timed out waiting for OAuth approval in browser` | Nobody approved within five minutes | Run `login` again. If no browser opens, copy the printed URL into one on the same computer |
-| `○ Local Credentials` in `doctor` | You are not signed in with the CLI | Expected when your client signs in itself. Otherwise run `login` |
-| `✗ Unauthenticated OAuth Challenge` | The URL is not a LinearBits MCP endpoint, or a proxy changes the response | Check `--url` and `LINEARBITS_MCP_URL`, and try without the proxy |
-| `✗ Authenticated initialize` with HTTP 401 | The token or stored sign-in is wrong, expired or revoked | Run `login` again, or create a new Personal Access Token in the MCP Hub |
-| A tool is missing | You did not approve its scope, or your account cannot use the product | [Reconnect and approve the scope](#permissions--tool-catalog) |
-| `Skipped Zed -> ...: Could not parse existing JSON` | The settings file contains comments or trailing commas | Add the [entry](#install-by-client) by hand. The file was not changed |
-| `LinearBits MCP request timed out` | The server took longer than the limit | Raise `LINEARBITS_MCP_TIMEOUT_MS` |
+| Symptom                                             | Cause                                                                     | Fix                                                                                        |
+| --------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `npm error 404` for `@linearbits/mcp`               | The npm package is not published                                          | Use the [clone or the `.mcpb` file](#universal-auto-installer-cli)                         |
+| `OAuth authorization failed: access_denied`         | Someone chose **Cancel** on the approval page                             | Run `login` again and choose **Allow access**, or set `LINEARBITS_MCP_TOKEN`               |
+| `Timed out waiting for OAuth approval in browser`   | Nobody approved within five minutes                                       | Run `login` again. If no browser opens, copy the printed URL into one on the same computer |
+| `○ Local Credentials` in `doctor`                   | You are not signed in with the CLI                                        | Expected when your client signs in itself. Otherwise run `login`                           |
+| `✗ Unauthenticated OAuth Challenge`                 | The URL is not a LinearBits MCP endpoint, or a proxy changes the response | Check `--url` and `LINEARBITS_MCP_URL`, and try without the proxy                          |
+| `✗ Authenticated initialize` with HTTP 401          | The token or stored sign-in is wrong, expired or revoked                  | Run `login` again, or create a new Personal Access Token in the MCP Hub                    |
+| A tool is missing                                   | You did not approve its scope, or your account cannot use the product     | [Reconnect and approve the scope](#permissions--tool-catalog)                              |
+| `Skipped Zed -> ...: Could not parse existing JSON` | The settings file contains comments or trailing commas                    | Add the [entry](#install-by-client) by hand. The file was not changed                      |
+| `LinearBits MCP request timed out`                  | The server took longer than the limit                                     | Raise `LINEARBITS_MCP_TIMEOUT_MS`                                                          |
 
 [`doctor` checks in detail](docs/CLI.md#doctor-checks) · [Support](SUPPORT.md)
 
 ## Repository layout
 
-| Path | Contents |
-| --- | --- |
-| `bin/`, `src/` | The CLI, bridge, OAuth client, installer and diagnostics, in plain JavaScript |
-| `.claude-plugin/`, `skills/`, `.mcp.json` | Claude Code plugin, marketplace entry and workflow skill |
-| `gemini-extension.json`, `GEMINI.md` | Gemini CLI extension |
-| `plugins/antigravity/` | Antigravity plugin |
-| `mcpb/` | Manifest and icon for the Claude Desktop extension |
-| `server.json`, `smithery.yaml`, `glama.json` | Registry and directory manifests |
-| `scripts/`, `test/` | Manifest validation, bundling, registry publishing and tests |
+| Path                                         | Contents                                                                      |
+| -------------------------------------------- | ----------------------------------------------------------------------------- |
+| `bin/`, `src/`                               | The CLI, bridge, OAuth client, installer and diagnostics, in plain JavaScript |
+| `.claude-plugin/`, `skills/`, `.mcp.json`    | Claude Code plugin, marketplace entry and workflow skill                      |
+| `gemini-extension.json`, `GEMINI.md`         | Gemini CLI extension                                                          |
+| `plugins/antigravity/`                       | Antigravity plugin                                                            |
+| `mcpb/`                                      | Manifest and icon for the Claude Desktop extension                            |
+| `server.json`, `smithery.yaml`, `glama.json` | Registry and directory manifests                                              |
+| `scripts/`, `test/`                          | Manifest validation, bundling, registry publishing and tests                  |
 
 ## Documentation
 
-| Guide | Read it to |
-| --- | --- |
-| [CLI reference](docs/CLI.md) | Look up an option, a configuration file location or a `doctor` check |
-| [Architecture](docs/ARCHITECTURE.md) | Understand the bridge, sign-in and token storage |
-| [Submissions](docs/SUBMISSIONS.md) | Release a version or update a registry listing |
-| [Documentation index](docs/README.md) | See every document in this repository |
+| Guide                                 | Read it to                                                           |
+| ------------------------------------- | -------------------------------------------------------------------- |
+| [CLI reference](docs/CLI.md)          | Look up an option, a configuration file location or a `doctor` check |
+| [Architecture](docs/ARCHITECTURE.md)  | Understand the bridge, sign-in and token storage                     |
+| [Submissions](docs/SUBMISSIONS.md)    | Release a version or update a registry listing                       |
+| [Documentation index](docs/README.md) | See every document in this repository                                |
 
 ## Contributing
 

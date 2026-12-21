@@ -61,4 +61,3 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const { outPath, size } = buildMcpbBundle();
   process.stdout.write(`Built ${path.relative(ROOT, outPath)} (${size} bytes)\n`);
 }
-

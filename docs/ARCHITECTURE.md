@@ -6,15 +6,15 @@ This guide describes the code on `main`. The released 1.0.0 `.mcpb` file is olde
 
 ## The parts
 
-| Part | Source | Responsibility |
-| --- | --- | --- |
-| CLI | `bin/linearbits-mcp.js` | Parses arguments and runs one command |
-| Bridge | `src/bridge.js` | Relays messages between a local client and the endpoint |
-| Sign-in | `src/auth.js` | OAuth discovery, registration, login, refresh and token storage |
-| Installer | `src/clients.js` | Knows each client's configuration file and entry format |
-| Diagnostics | `src/doctor.js` | Runs the `doctor` checks |
-| File writes | `src/atomicFile.js` | Replaces a file only after the new content is written |
-| Constants | `src/constants.js` | Version, default endpoint, default scopes and install links |
+| Part        | Source                  | Responsibility                                                  |
+| ----------- | ----------------------- | --------------------------------------------------------------- |
+| CLI         | `bin/linearbits-mcp.js` | Parses arguments and runs one command                           |
+| Bridge      | `src/bridge.js`         | Relays messages between a local client and the endpoint         |
+| Sign-in     | `src/auth.js`           | OAuth discovery, registration, login, refresh and token storage |
+| Installer   | `src/clients.js`        | Knows each client's configuration file and entry format         |
+| Diagnostics | `src/doctor.js`         | Runs the `doctor` checks                                        |
+| File writes | `src/atomicFile.js`     | Replaces a file only after the new content is written           |
+| Constants   | `src/constants.js`      | Version, default endpoint, default scopes and install links     |
 
 The code is plain JavaScript in ES modules, with no build step and no dependencies. A client can therefore start it from a clone or from the `.mcpb` file without an install.
 
@@ -91,15 +91,15 @@ Each supported client has a definition with its file, format, root key and entry
 
 One version number and one endpoint appear in many files, because each ecosystem reads its own format.
 
-| Ecosystem | Files |
-| --- | --- |
-| npm | `package.json` |
-| Official MCP Registry | `server.json` |
-| Claude Code | `.claude-plugin/`, `.mcp.json`, `skills/linearbits/SKILL.md` |
-| Claude Desktop | `mcpb/manifest.json`, packed with `bin/` and `src/` into `dist/linearbits.mcpb` |
-| Gemini CLI | `gemini-extension.json`, `GEMINI.md` |
-| Antigravity | `plugins/antigravity/` |
-| Smithery, Glama | `smithery.yaml`, `glama.json` |
+| Ecosystem             | Files                                                                           |
+| --------------------- | ------------------------------------------------------------------------------- |
+| npm                   | `package.json`                                                                  |
+| Official MCP Registry | `server.json`                                                                   |
+| Claude Code           | `.claude-plugin/`, `.mcp.json`, `skills/linearbits/SKILL.md`                    |
+| Claude Desktop        | `mcpb/manifest.json`, packed with `bin/` and `src/` into `dist/linearbits.mcpb` |
+| Gemini CLI            | `gemini-extension.json`, `GEMINI.md`                                            |
+| Antigravity           | `plugins/antigravity/`                                                          |
+| Smithery, Glama       | `smithery.yaml`, `glama.json`                                                   |
 
 `npm run validate` fails when a version, name or endpoint disagrees.
 
@@ -115,10 +115,10 @@ The [server card](https://linearbits.com/.well-known/mcp/server-card.json) shows
 
 ## Verification
 
-| Command | Proves |
-| --- | --- |
-| `npm run validate` | Manifests agree on version, name and endpoint |
-| `npm test` | Sign-in, refresh, relaying, installer output and manifests behave as tested |
-| `npm run build:mcpb` | The Claude Desktop extension can be packed. It needs the `zip` command |
-| `npm run check` | All three. CI runs this on every pull request |
-| `node bin/linearbits-mcp.js doctor` | The live server answers as expected |
+| Command                             | Proves                                                                      |
+| ----------------------------------- | --------------------------------------------------------------------------- |
+| `npm run validate`                  | Manifests agree on version, name and endpoint                               |
+| `npm test`                          | Sign-in, refresh, relaying, installer output and manifests behave as tested |
+| `npm run build:mcpb`                | The Claude Desktop extension can be packed. It needs the `zip` command      |
+| `npm run check`                     | All three. CI runs this on every pull request                               |
+| `node bin/linearbits-mcp.js doctor` | The live server answers as expected                                         |

@@ -1,11 +1,6 @@
 #!/usr/bin/env node
 import { fileURLToPath } from 'node:url';
-import {
-  defaultConfigDir,
-  getStoredAuth,
-  loginWithOAuth,
-  revokeStoredAuth,
-} from '../src/auth.js';
+import { defaultConfigDir, getStoredAuth, loginWithOAuth, revokeStoredAuth } from '../src/auth.js';
 import { StdioHttpBridge } from '../src/bridge.js';
 import { getClientDefinitions, installClients, uninstallClients } from '../src/clients.js';
 import {
@@ -332,13 +327,16 @@ async function main() {
     }
 
     default:
-      process.stderr.write(`Unknown command: ${command}\nRun \`linearbits-mcp --help\` for usage.\n`);
+      process.stderr.write(
+        `Unknown command: ${command}\nRun \`linearbits-mcp --help\` for usage.\n`,
+      );
       process.exitCode = 1;
   }
 }
 
 main().catch((err) => {
-  process.stderr.write(`linearbits-mcp error: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.stderr.write(
+    `linearbits-mcp error: ${err instanceof Error ? err.message : String(err)}\n`,
+  );
   process.exit(1);
 });
-
