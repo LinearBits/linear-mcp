@@ -1,8 +1,17 @@
 # MCP Registry & Marketplace Submission Guide
 
-This document tracks every public LLM MCP registry, directory, and marketplace where `com.linearbits/linearbits` is listed or submitted.
+This document covers releases and the public registries, directories and marketplaces that `com.linearbits/linearbits` can be listed in. It is for maintainers.
+
+## Release a version
+
+1. Set the new version in `package.json`, `src/constants.js`, `server.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `gemini-extension.json`, `mcpb/manifest.json` and `plugins/antigravity/plugin.json`. `npm run validate` fails while any of them differ.
+2. Run `npm run check` and merge the change to `main`.
+3. Push a tag named `v<version>`. [`publish.yml`](../.github/workflows/publish.yml) checks that the tag matches `package.json`, repeats the checks and attaches `linearbits.mcpb` to the GitHub release.
+4. The same workflow publishes to npm when the repository has an `NPM_TOKEN` secret. Without it, the run logs a warning and skips npm. Confirm the result with `npm view @linearbits/mcp version`.
 
 ## 1. npm Registry (`@linearbits/mcp`)
+To publish by hand instead of through the release workflow:
+
 1. Authenticate npm with publish access to `@linearbits`:
    ```bash
    npm login
@@ -30,6 +39,7 @@ Feeds the **GitHub MCP Registry**, **VS Code MCP Gallery**, and downstream direc
    # Or publish only the remote Streamable HTTP server immediately before npm publish:
    node scripts/publish-registry.mjs --remote-only
    ```
+   Both forms accept `--key-file <path>` for a key stored elsewhere and `--skip-existing` to succeed when the version is already listed.
 
 ## 3. Anthropic Connectors Directory (Claude.ai & Claude Desktop)
 - **Server URL:** `https://linearbits.com/api/mcp`

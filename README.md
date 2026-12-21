@@ -1,14 +1,34 @@
 # LinearBits MCP Server (`com.linearbits/linearbits`)
 
-Connect **Claude, ChatGPT, Cursor, VS Code, Codex, Gemini CLI, Antigravity, Windsurf, Zed, Cline, and Roo Code** to your LinearBits learning progress, coding problems, study plans, workspace canvases, ERP workspaces, and Jobs pipeline.
+Connect **Claude, ChatGPT, Cursor, VS Code, Codex, Gemini CLI, Antigravity, Windsurf, Zed, Cline and Roo Code** to your LinearBits learning progress, coding problems, study plans, workspace canvases, ERP workspaces and Jobs pipeline.
 
-- **Remote Streamable HTTP Endpoint:** `https://linearbits.com/api/mcp`
-- **Authentication:** OAuth 2.1 + PKCE S256 (DCR + CIMD + optional confidential DCR) or scoped Personal Access Tokens (`lb_pat_...`)
-- **Public Install & Reference Page:** [https://linearbits.com/mcp](https://linearbits.com/mcp)
-- **MCP Server Card:** [https://linearbits.com/.well-known/mcp/server-card.json](https://linearbits.com/.well-known/mcp/server-card.json)
+[One-click install](#one-click-install) · [Set up your client](#install-by-client) · [CLI](#cli-commands) · [Troubleshooting](#troubleshooting) · [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
+
+[![CI](https://github.com/LinearBits/linear-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/LinearBits/linear-mcp/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-3ecf8e)](LICENSE) ![Node.js 20 or later](https://img.shields.io/badge/node-%E2%89%A5%2020-3ecf8e)
+
+The Model Context Protocol (MCP) is a standard way for AI assistants to use outside tools. LinearBits runs an MCP server, so your assistant can read your progress, find a problem or check your job applications without copy and paste. You sign in with your LinearBits account and choose which permissions it gets.
+
+This repository holds the connection guides, the plugin and extension manifests, and a command-line tool. The tool configures your clients and bridges the ones that can only start a local program. The server itself is part of the [LinearBits platform](https://github.com/LinearBits/linear-bits).
+
+- **Remote Streamable HTTP endpoint:** `https://linearbits.com/api/mcp`
+- **Authentication:** OAuth 2.1 with PKCE S256, or a scoped Personal Access Token (`lb_pat_...`)
+- **Public install and reference page:** [linearbits.com/mcp](https://linearbits.com/mcp)
+- **MCP server card:** [server-card.json](https://linearbits.com/.well-known/mcp/server-card.json), with every tool, input and prompt
 - **Registry ID:** `com.linearbits/linearbits`
 
----
+## What you can ask
+
+| Ask your assistant | It uses | Permission |
+| --- | --- | --- |
+| "What should I study next?" | `get_learning_progress`, `get_course_evidence` | `learn:read` |
+| "Explain what this problem asks. Don't show the solution." | `search_learning`, `get_problem` | `learn:read` |
+| "Which skills am I weakest at?" | `get_skill_mastery` | `learn:read` |
+| "Save a study plan with these five graph problems." | `create_study_plan` | `learn:write` |
+| "Add this summary to my graphs canvas." | `list_canvases`, `append_canvas_note` | `workspace:write` |
+| "Which job applications need a follow-up?" | `get_pipeline_summary` | `jobs:read` |
+| "Find this customer's invoices in my shop." | `list_erp_workspaces`, `search_erp` | `erp:read` |
+
+The server also offers six ready-made prompts, which some clients show as slash commands: `continue_learning`, `debug_problem`, `build_study_plan`, `plan_job_search`, `prepare_for_role` and `draft_follow_up`. See [all tools by permission](#permissions--tool-catalog).
 
 ## One-Click Install
 
@@ -17,23 +37,31 @@ Connect **Claude, ChatGPT, Cursor, VS Code, Codex, Gemini CLI, Antigravity, Wind
 - **VS Code Insiders:** [Install in VS Code Insiders](https://insiders.vscode.dev/redirect?url=vscode-insiders%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522linearbits%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Flinearbits.com%252Fapi%252Fmcp%2522%257D)
 - **Claude Desktop Extension (`.mcpb`):** [Download `linearbits.mcpb`](https://github.com/LinearBits/linear-mcp/releases/latest/download/linearbits.mcpb)
 - **Claude.ai:** Open [Settings → Connectors](https://claude.ai/settings/connectors) and add `https://linearbits.com/api/mcp`
-- **ChatGPT:** Open [Settings → Connectors](https://chatgpt.com/#settings/Connectors) and add `https://linearbits.com/api/mcp` (includes Deep Research `search` & `fetch`)
+- **ChatGPT:** Open [Settings → Connectors](https://chatgpt.com/#settings/Connectors) and add `https://linearbits.com/api/mcp` (includes the `search` and `fetch` tools that Deep Research uses)
+
+The first time your client connects, a LinearBits page opens in your browser. Sign in, pick the permissions and approve. Then ask "List my LinearBits study plans." to check the connection.
 
 ### Universal Auto-Installer CLI
 
-Auto-detect and configure every installed local client in one command:
+The CLI writes the configuration for you. It needs Node.js 20 or later and has no dependencies to install, so a clone is enough.
+
+> [!NOTE]
+> The npm package is named `@linearbits/mcp`. Run `npm view @linearbits/mcp version` to see whether it is published. If the command prints a version, `npx -y @linearbits/mcp` works anywhere this page says `node bin/linearbits-mcp.js`. If it returns a 404 error, use the clone, name your clients instead of installing to all of them, and leave out `claude-desktop` and `zed`. The installer writes an `npx` command for those two, which cannot start without the package. Set them up [by hand](#install-by-client).
 
 ```bash
-npx -y @linearbits/mcp install
+git clone https://github.com/LinearBits/linear-mcp.git
+cd linear-mcp
+node bin/linearbits-mcp.js install --dry-run   # list the files it would change
+node bin/linearbits-mcp.js install             # configure every detected client
 ```
 
-Or target specific clients (`claude-desktop`, `claude-code`, `cursor`, `vscode`, `windsurf`, `codex`, `gemini-cli`, `antigravity`, `zed`, `cline`, `roo-code`):
+Or name the clients you want (`claude-code`, `cursor`, `vscode`, `windsurf`, `codex`, `gemini-cli`, `antigravity`, `cline`, `roo-code`, `claude-desktop`, `zed`):
 
 ```bash
-npx -y @linearbits/mcp install cursor vscode claude-desktop
+node bin/linearbits-mcp.js install cursor vscode claude-code
 ```
 
----
+The installer changes only the `linearbits` entry in each file. Restart the client afterward.
 
 ## Install by Client
 
@@ -48,19 +76,19 @@ claude plugin install linearbits@linearbits
 ```
 
 ### Claude Desktop
-1. **Recommended:** Download [`linearbits.mcpb`](https://github.com/LinearBits/linear-mcp/releases/latest/download/linearbits.mcpb) and double-click (or drag into Claude Desktop → Settings → Extensions).
-2. **Or** add to `claude_desktop_config.json`:
+1. **Recommended:** Download [`linearbits.mcpb`](https://github.com/LinearBits/linear-mcp/releases/latest/download/linearbits.mcpb) and double-click it, or drag it into Claude Desktop → Settings → Extensions. Version 1.0.0 of this file can open an incomplete sign-in address on Windows. If sign-in fails there, enter a Personal Access Token in the extension's settings.
+2. **Or** clone this repository and add the bridge to `claude_desktop_config.json`, with the absolute path of your clone:
 ```json
 {
   "mcpServers": {
     "linearbits": {
-      "command": "npx",
-      "args": ["-y", "@linearbits/mcp"]
+      "command": "node",
+      "args": ["/absolute/path/to/linear-mcp/bin/linearbits-mcp.js"]
     }
   }
 }
 ```
-On first launch, `@linearbits/mcp` opens your browser for OAuth 2.1 sign-in and caches rotating tokens in `~/.config/linearbits-mcp/tokens.json` (`0600`). You can also set `LINEARBITS_MCP_TOKEN` to a scoped PAT from **Profile → Integrations → LinearBits MCP Hub**.
+On first use, the bridge opens your browser for OAuth 2.1 sign-in and [stores the tokens](#where-files-are-stored) on your computer. You can also set `LINEARBITS_MCP_TOKEN` to a scoped token from **Profile → Integrations → LinearBits MCP Hub**.
 
 ### Cursor
 Add to `.cursor/mcp.json` or `~/.cursor/mcp.json`:
@@ -95,7 +123,8 @@ Or in `~/.codex/config.toml`:
 ```toml
 [mcp_servers.linearbits]
 url = "https://linearbits.com/api/mcp"
-bearer_token_env_var = "LINEARBITS_MCP_TOKEN"
+# Only for a Personal Access Token. Export the variable before you start Codex.
+# bearer_token_env_var = "LINEARBITS_MCP_TOKEN"
 ```
 
 ### Google Gemini CLI
@@ -138,14 +167,14 @@ Add to `~/.codeium/windsurf/mcp_config.json`:
 ```
 
 ### Zed
-Add to `~/.config/zed/settings.json`:
+Clone this repository, then add to `~/.config/zed/settings.json`:
 ```json
 {
   "context_servers": {
     "linearbits": {
       "command": {
-        "path": "npx",
-        "args": ["-y", "@linearbits/mcp"]
+        "path": "node",
+        "args": ["/absolute/path/to/linear-mcp/bin/linearbits-mcp.js"]
       }
     }
   }
@@ -165,21 +194,56 @@ Add to `cline_mcp_settings.json`:
 }
 ```
 
----
+The [CLI reference](docs/CLI.md#client-configuration-files) lists the location of every file on macOS, Windows and Linux.
+
+## How it works
+
+```mermaid
+flowchart LR
+    REMOTE["Client with HTTP support"] -->|"Streamable HTTP + bearer token"| SERVER["https://linearbits.com/api/mcp"]
+    LOCAL["Client that starts a local program"] -->|"JSON-RPC over stdin and stdout"| BRIDGE["linearbits-mcp bridge"]
+    BRIDGE -->|"Streamable HTTP + bearer token"| SERVER
+    BRIDGE <-->|"OAuth tokens"| STORE["tokens.json"]
+    BRIDGE -.->|"first sign-in"| CONNECT["linearbits.com/connect"]
+    SERVER --> ACCOUNT["Your LinearBits data, limited to the scopes you approved"]
+```
+
+Most clients connect to the endpoint directly and handle sign-in themselves. Claude Desktop extensions and Zed start a local program instead and exchange one JSON message per line with it. The bridge forwards each line to the endpoint with your token, then writes the answer back. When a token expires, the bridge refreshes it and repeats the request once. The [architecture guide](docs/ARCHITECTURE.md) covers sign-in, streaming and error handling.
 
 ## CLI Commands
 
-| Command | Description |
-| --- | --- |
-| `npx -y @linearbits/mcp` | Run the stdio ↔ Streamable HTTP MCP bridge (OAuth 2.1 + SSE) |
-| `npx -y @linearbits/mcp install [clients...]` | Configure installed LLM clients non-destructively (`--all`, `--dry-run`, `--token`) |
-| `npx -y @linearbits/mcp login` | Authenticate via OAuth 2.1 + PKCE in your browser |
-| `npx -y @linearbits/mcp logout` | Remove locally stored OAuth credentials |
-| `npx -y @linearbits/mcp status` | Inspect stored authentication & scopes |
-| `npx -y @linearbits/mcp doctor` | Verify OAuth metadata, Server Card, CORS, and live `initialize` + `tools/list` |
-| `npx -y @linearbits/mcp deeplinks` | Print Cursor and VS Code one-click deeplinks |
+Run each command as `node bin/linearbits-mcp.js <command>` from your clone.
 
----
+| Command | Description | Options |
+| --- | --- | --- |
+| `serve` (default) | Run the stdio ↔ Streamable HTTP bridge | `--token`, `--config-dir` |
+| `install [client...]` | Add LinearBits to detected or named clients | `--all`, `--client`, `--dry-run`, `--token` |
+| `login` | Sign in through your browser | `--scopes`, `--config-dir` |
+| `logout` | Remove the sign-in stored on this computer | `--config-dir` |
+| `status` | Show the endpoint, whether a token is set, and the granted scopes | `--json`, `--token`, `--config-dir` |
+| `doctor` | Check OAuth metadata, the server card and, if you are signed in, live `initialize` and `tools/list` calls | `--json`, `--token`, `--config-dir` |
+| `deeplinks` | Print one-click install links for Cursor and VS Code | |
+| `help` | Print usage | |
+
+Every command accepts `--url <endpoint>`. `--version` and `--help` work on their own. See the [CLI reference](docs/CLI.md) for each option and exit code.
+
+## Environment variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `LINEARBITS_MCP_URL` | `https://linearbits.com/api/mcp` | Endpoint to use, for example on a self-hosted platform. `--url` wins |
+| `LINEARBITS_MCP_TOKEN` | none | Personal Access Token. Skips the browser sign-in. `--token` wins |
+| `LINEARBITS_MCP_CONFIG_DIR` | see [below](#where-files-are-stored) | Folder for stored sign-ins. `--config-dir` wins |
+| `LINEARBITS_MCP_TIMEOUT_MS` | `30000` for the bridge, `15000` for `doctor` | How long to wait for the server, in milliseconds. The released 1.0.0 `.mcpb` file has no limit and ignores this |
+
+## Where files are stored
+
+| File | Contents |
+| --- | --- |
+| `~/.config/linearbits-mcp/tokens.json` | OAuth tokens for each endpoint, readable only by you (`0600`). `$XDG_CONFIG_HOME` replaces `~/.config` when set. Windows uses `%APPDATA%\linearbits-mcp` |
+| Your client's configuration file | The `linearbits` entry that `install` writes |
+
+If you pass `--token` or set `LINEARBITS_MCP_TOKEN` while running `install`, the token is written in plain text into each client's configuration file. Codex is the exception: its entry names the variable instead.
 
 ## Permissions & Tool Catalog
 
@@ -193,19 +257,67 @@ Add to `cline_mcp_settings.json`:
 | `jobs:read` | Read-only | `search_jobs` *(deprecated)*, `get_job`, `list_matches`, `list_applications`, `get_application`, `get_pipeline_summary`, `get_preferences`, `get_credits`, `get_setup_status`, `list_unread_mail`, `list_resumes`, `get_resume`, `list_cover_letters`, `list_answers` |
 | `jobs:write` | Write (opt-in) | `save_job`, `decide_match`, `set_autopilot` *(deprecated; `running=false` only)*, `update_application_note` |
 
-Resources (`linearbits://learn/...`, `linearbits://workspace/...`, `linearbits://erp/...`, `linearbits://jobs/...`) and prompts (`continue_learning`, `debug_problem`, `build_study_plan`, `plan_job_search`, `prepare_for_role`, `draft_follow_up`) with `completion/complete` are gated by the same scopes.
+Your assistant sees only the tools that match the scopes you approved and the products your account can use. The ERP tools need a verified email address. Resources (`linearbits://learn/...`, `linearbits://workspace/...`, `linearbits://erp/...`, `linearbits://jobs/...`) and argument completion follow the same scopes.
 
----
+The approval page starts with read permissions selected. Tick a write permission there to let the assistant make changes. The CLI asks for read permissions only, so name the write scope when you sign in with it, then tick it on the approval page:
+
+```bash
+node bin/linearbits-mcp.js login --scopes "learn:read learn:write workspace:read jobs:read erp:read"
+```
+
+Approving a match with `decide_match` spends one AI Apply credit. `save_job` only tracks a posting and never submits an application.
 
 ## Security & Privacy
 
-- OAuth 2.1 + PKCE S256, Dynamic Client Registration (DCR), Client ID Metadata Documents (CIMD), and rotating refresh tokens with reuse revocation.
-- Bearer-only transport — cookies are never accepted on `/api/mcp`.
-- Hidden judge test suites are never exposed; open reference solutions are available to signed-in members via `get_problem` and `get_problem_solutions`.
-- Every tool call, resource read, and prompt fetch is recorded in your personal MCP Audit Log without storing sensitive payloads.
-- Revoke any assistant or token anytime at [https://linearbits.com/profile#integrations](https://linearbits.com/profile#integrations).
+- OAuth 2.1 with PKCE S256, Dynamic Client Registration (DCR), Client ID Metadata Documents (CIMD), and rotating refresh tokens. Reusing an old refresh token revokes the connection.
+- Bearer-only transport: cookies are never accepted on `/api/mcp`.
+- Hidden judge test suites are never exposed. `get_problem` and `get_problem_solutions` return reference solutions in the languages your plan includes.
+- Tool calls, resource reads and prompt fetches are recorded in your personal MCP Audit Log, without their arguments or results. A failed call also stores a short error message.
+- `logout` deletes the tokens on your computer. To revoke an assistant or token on the server, use [Profile → Integrations](https://linearbits.com/profile#integrations).
+
+## Troubleshooting
+
+Start with `node bin/linearbits-mcp.js doctor`. It prints `✓` for a passed check, `✗` for a failure and `○` for a check it skipped because you are not signed in.
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `npm error 404` for `@linearbits/mcp` | The npm package is not published | Use the [clone or the `.mcpb` file](#universal-auto-installer-cli) |
+| `OAuth authorization failed: access_denied` | Someone chose **Cancel** on the approval page | Run `login` again and choose **Allow access**, or set `LINEARBITS_MCP_TOKEN` |
+| `Timed out waiting for OAuth approval in browser` | Nobody approved within five minutes | Run `login` again. If no browser opens, copy the printed URL into one on the same computer |
+| `○ Local Credentials` in `doctor` | You are not signed in with the CLI | Expected when your client signs in itself. Otherwise run `login` |
+| `✗ Unauthenticated OAuth Challenge` | The URL is not a LinearBits MCP endpoint, or a proxy changes the response | Check `--url` and `LINEARBITS_MCP_URL`, and try without the proxy |
+| `✗ Authenticated initialize` with HTTP 401 | The token or stored sign-in is wrong, expired or revoked | Run `login` again, or create a new Personal Access Token in the MCP Hub |
+| A tool is missing | You did not approve its scope, or your account cannot use the product | [Reconnect and approve the scope](#permissions--tool-catalog) |
+| `Skipped Zed -> ...: Could not parse existing JSON` | The settings file contains comments or trailing commas | Add the [entry](#install-by-client) by hand. The file was not changed |
+| `LinearBits MCP request timed out` | The server took longer than the limit | Raise `LINEARBITS_MCP_TIMEOUT_MS` |
+
+[`doctor` checks in detail](docs/CLI.md#doctor-checks) · [Support](SUPPORT.md)
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `bin/`, `src/` | The CLI, bridge, OAuth client, installer and diagnostics, in plain JavaScript |
+| `.claude-plugin/`, `skills/`, `.mcp.json` | Claude Code plugin, marketplace entry and workflow skill |
+| `gemini-extension.json`, `GEMINI.md` | Gemini CLI extension |
+| `plugins/antigravity/` | Antigravity plugin |
+| `mcpb/` | Manifest and icon for the Claude Desktop extension |
+| `server.json`, `smithery.yaml`, `glama.json` | Registry and directory manifests |
+| `scripts/`, `test/` | Manifest validation, bundling, registry publishing and tests |
+
+## Documentation
+
+| Guide | Read it to |
+| --- | --- |
+| [CLI reference](docs/CLI.md) | Look up an option, a configuration file location or a `doctor` check |
+| [Architecture](docs/ARCHITECTURE.md) | Understand the bridge, sign-in and token storage |
+| [Submissions](docs/SUBMISSIONS.md) | Release a version or update a registry listing |
+| [Documentation index](docs/README.md) | See every document in this repository |
+
+## Contributing
+
+`npm run check` validates the manifests, runs the tests and builds the `.mcpb` file. There is nothing to install first. Read [Contributing](CONTRIBUTING.md) before you open a pull request, [Support](SUPPORT.md) for help and [Security](SECURITY.md) to report a vulnerability.
 
 ## License
 
 MIT — see [LICENSE](./LICENSE).
-

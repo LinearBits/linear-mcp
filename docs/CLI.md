@@ -1,0 +1,124 @@
+# CLI reference
+
+`linearbits-mcp` connects local programs to the LinearBits MCP server, configures clients and checks the connection. It needs Node.js 20 or later.
+
+Run it from a clone as `node bin/linearbits-mcp.js <command>`. The examples below use the short name `linearbits-mcp`. The [README](../README.md#universal-auto-installer-cli) explains how to get the CLI.
+
+## Options for every command
+
+| Option | Purpose |
+| --- | --- |
+| `--url <endpoint>` | Endpoint to use instead of `LINEARBITS_MCP_URL` or `https://linearbits.com/api/mcp`. It must start with `https://` or `http://` |
+| `-v`, `--version` | Print the version and exit |
+| `-h`, `--help` | Print usage and exit |
+
+Write options with a value as `--url <endpoint>` or `--url=<endpoint>`. The [environment variables](../README.md#environment-variables) set defaults. An option wins over its variable.
+
+## Commands
+
+### `serve`
+
+Runs the bridge. This is the default when you give no command, so it is what a client starts. It reads JSON-RPC messages from standard input, one per line, and writes answers to standard output. Everything else goes to standard error.
+
+| Option | Purpose |
+| --- | --- |
+| `--token <pat>` | Use a Personal Access Token and never open a browser |
+| `--config-dir <path>` | Folder that holds `tokens.json` |
+
+### `install [client...]`
+
+Adds a `linearbits` entry to client configuration files. Without names, it configures every client whose configuration file or folder exists.
+
+| Option | Purpose |
+| --- | --- |
+| `--all` | Configure all supported clients, creating files that do not exist |
+| `--client <a,b>` | Another way to name clients, separated by commas |
+| `--dry-run` | List the files that would change and write nothing |
+| `--token <pat>` | Store the token in each entry, in plain text |
+
+```bash
+linearbits-mcp install cursor vscode --dry-run
+```
+
+The command keeps other settings, but it rewrites JSON files with two-space indentation. It replaces a file only after the new content is fully written. A file it cannot parse is skipped with a message, the other clients are still configured, and the exit code is 1.
+
+`LINEARBITS_MCP_TOKEN` has the same effect as `--token` here. Unset it if you do not want the token copied into configuration files. For Codex, the entry names the variable instead of storing its value, so export the variable before you start Codex.
+
+The entries for `claude-desktop` and `zed` run `npx -y @linearbits/mcp`. They work only while the package is on npm. Otherwise follow the manual steps for [Claude Desktop](../README.md#claude-desktop) and [Zed](../README.md#zed).
+
+### `login`
+
+Opens the LinearBits approval page and stores the tokens it receives. The page address is also printed, in case no browser opens. You have five minutes to approve.
+
+| Option | Purpose |
+| --- | --- |
+| `--scopes "<scopes>"` | Permissions to request, separated by spaces. Default: `learn:read workspace:read jobs:read erp:read` |
+| `--config-dir <path>` | Folder that holds `tokens.json` |
+
+A write scope also brings its read scope. The approval page does not tick write permissions for you, so tick the ones you want. The [permission table](../README.md#permissions--tool-catalog) lists what each scope allows.
+
+### `logout`
+
+Deletes the stored sign-in for one endpoint from this computer. It does not revoke the connection on the server. Do that under [Profile → Integrations](https://linearbits.com/profile#integrations).
+
+Option: `--config-dir <path>`.
+
+### `status`
+
+Prints the endpoint, whether a token is set by option or environment, and the scopes of the stored sign-in. It makes no network requests and never prints a token.
+
+Options: `--json`, `--token <pat>`, `--config-dir <path>`. The JSON form adds `expiresAt`, the expiry of the current access token. The bridge refreshes that token on its own.
+
+### `doctor`
+
+Checks the server's public metadata and, when you are signed in, makes two live calls. The exit code is 1 when a check fails.
+
+Options: `--json`, `--token <pat>`, `--config-dir <path>`. The JSON form adds the address, the HTTP status and the CORS header of each metadata request. The CORS header is information, not a check.
+
+### `deeplinks`
+
+Prints one-click install links for Cursor, VS Code and VS Code Insiders. With `--url`, the links point at that endpoint.
+
+## Doctor checks
+
+| Check | Passes when | If it fails |
+| --- | --- | --- |
+| OAuth Protected Resource | The endpoint's resource metadata loads as JSON | Check the URL and your network. A proxy may be blocking `/.well-known/` |
+| OAuth Authorization Server | The authorization server metadata loads | As above |
+| OpenID Discovery Alias | Metadata also loads at the OpenID address | As above |
+| MCP Server Card | The card loads and names no tool twice | Report it if the message says `duplicate tool(s)` |
+| Unauthenticated OAuth Challenge | A request without a token gets HTTP 401 and a pointer to the metadata | The URL is not a LinearBits MCP endpoint, or a proxy removes the `WWW-Authenticate` header |
+| Local Credentials | Shown as `○` when you are not signed in, and as `✗` when refreshing the stored sign-in fails | Run `login`. For `temporarily unavailable`, wait and try again |
+| Authenticated initialize | The server accepts your token and names itself | HTTP 401 means the token is wrong, expired or revoked |
+| Authenticated tools/list | At least one tool is returned, none twice | Approve at least one scope for a product your account can use |
+| Authenticated MCP Handshake | Appears only when the live calls could not be made | Read the message. It is usually a timeout or a network error |
+
+## Client configuration files
+
+`install` writes to these files. `<config>` is `$XDG_CONFIG_HOME`, or `~/.config` when that is not set.
+
+| Client | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| `claude-desktop` | `~/Library/Application Support/Claude/claude_desktop_config.json` | `%APPDATA%\Claude\claude_desktop_config.json` | `<config>/Claude/claude_desktop_config.json` |
+| `vscode` | `~/Library/Application Support/Code/User/mcp.json` | `%APPDATA%\Code\User\mcp.json` | `<config>/Code/User/mcp.json` |
+
+These use the same path under your home folder on every system:
+
+| Client | File | Key |
+| --- | --- | --- |
+| `claude-code` | `~/.claude.json` | `mcpServers` |
+| `cursor` | `~/.cursor/mcp.json` | `mcpServers` |
+| `windsurf` | `~/.codeium/windsurf/mcp_config.json` | `mcpServers` |
+| `codex` | `~/.codex/config.toml` | `[mcp_servers.linearbits]` |
+| `gemini-cli` | `~/.gemini/settings.json` | `mcpServers` |
+| `antigravity` | `~/.gemini/antigravity/mcp_config.json` | `mcpServers` |
+| `zed` | `<config>/zed/settings.json` | `context_servers` |
+
+Claude Desktop uses the key `mcpServers`, and VS Code uses `servers`.
+
+Cline and Roo Code keep `cline_mcp_settings.json` in VS Code's `User` folder, next to the `mcp.json` above:
+
+| Client | Path inside `Code/User` |
+| --- | --- |
+| `cline` | `globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` |
+| `roo-code` | `globalStorage/rooveterinaryinc.roo-cline/settings/cline_mcp_settings.json` |
