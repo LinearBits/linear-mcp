@@ -25,6 +25,7 @@ This repository holds the connection guides, the plugin and extension manifests,
 | "Which skills am I weakest at?"                            | `get_skill_mastery`                            | `learn:read`      |
 | "Save a study plan with these five graph problems."        | `create_study_plan`                            | `learn:write`     |
 | "Add this summary to my graphs canvas."                    | `list_canvases`, `append_canvas_note`          | `workspace:write` |
+| "When am I free next week?"                                | `get_availability`                             | `workspace:read`  |
 | "Which job applications need a follow-up?"                 | `get_pipeline_summary`                         | `jobs:read`       |
 | "Find this customer's invoices in my shop."                | `list_erp_workspaces`, `search_erp`            | `erp:read`        |
 
@@ -36,8 +37,8 @@ The server also offers six ready-made prompts, which some clients show as slash 
 - **VS Code:** [Install LinearBits in VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522linearbits%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Flinearbits.com%252Fapi%252Fmcp%2522%257D)
 - **VS Code Insiders:** [Install in VS Code Insiders](https://insiders.vscode.dev/redirect?url=vscode-insiders%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522linearbits%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Flinearbits.com%252Fapi%252Fmcp%2522%257D)
 - **Claude Desktop Extension (`.mcpb`):** [Download `linearbits.mcpb`](https://github.com/LinearBits/linear-mcp/releases/latest/download/linearbits.mcpb)
-- **Claude.ai:** Open [Settings → Connectors](https://claude.ai/settings/connectors) and add `https://linearbits.com/api/mcp`
-- **ChatGPT:** In [ChatGPT Plugins](https://chatgpt.com/), choose Add custom MCP server and enter `https://linearbits.com/api/mcp` with OAuth. See [ChatGPT custom MCP server requirements](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) for workspace access. The server includes the `search` and `fetch` tools for research.
+- **Claude.ai:** [Add LinearBits to Claude](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=LinearBits&connectorUrl=https%3A%2F%2Flinearbits.com%2Fapi%2Fmcp). The name and server URL are already filled in. Confirm, then select Connect. On Team and Enterprise plans, an Owner adds it for the organization first.
+- **ChatGPT:** See the [ChatGPT steps](#chatgpt)
 
 The first time your client connects, a LinearBits page opens in your browser. Sign in, pick the permissions and approve. Then ask "List my LinearBits study plans." to check the connection.
 
@@ -61,6 +62,16 @@ npx -y @linearbits/mcp install cursor vscode claude-code
 The installer changes only the `linearbits` entry in each file. Restart the client afterward.
 
 ## Install by Client
+
+### ChatGPT
+
+1. On the web, open [ChatGPT Plugins](https://chatgpt.com/plugins), select **+**, then **Add custom MCP server**.
+2. Enter `LinearBits` as the name and `https://linearbits.com/api/mcp` as the server URL.
+3. Set authentication to **OAuth**, accept the risk warning and select **Create as a plugin**.
+4. Install the plugin, sign in to LinearBits and choose what it can access.
+5. In a chat, type `@` and pick LinearBits.
+
+In a managed workspace, an admin may need to allow custom MCP servers first. See [OpenAI's guide](https://developers.openai.com/api/docs/guides/custom-mcp-server). The server includes the `search` and `fetch` tools for research.
 
 ### Claude Code
 
@@ -272,7 +283,7 @@ If you pass `--token` or set `LINEARBITS_MCP_TOKEN` while running `install`, the
 | ----------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `learn:read`      | Read-only      | `search`, `fetch`, `search_learning`, `get_learning_progress`, `get_course_evidence`, `get_course_overview`, `get_lesson`, `get_problem`, `get_problem_solutions`, `get_skill_mastery`, `list_study_plans`, `get_study_plan`, `list_credentials`                      |
 | `learn:write`     | Write (opt-in) | `save_problem_bookmark`, `create_study_plan`                                                                                                                                                                                                                          |
-| `workspace:read`  | Read-only      | `search_workspace`, `list_canvases`, `get_canvas`, `list_bookings`, `list_tickets`                                                                                                                                                                                    |
+| `workspace:read`  | Read-only      | `search_workspace`, `list_canvases`, `get_canvas`, `list_bookings`, `get_availability`, `list_tickets`                                                                                                                                                                |
 | `workspace:write` | Write (opt-in) | `create_canvas`, `append_canvas_note`                                                                                                                                                                                                                                 |
 | `erp:read`        | Read-only      | `list_erp_workspaces`, `search_erp`                                                                                                                                                                                                                                   |
 | `jobs:read`       | Read-only      | `search_jobs` _(deprecated)_, `get_job`, `list_matches`, `list_applications`, `get_application`, `get_pipeline_summary`, `get_preferences`, `get_credits`, `get_setup_status`, `list_unread_mail`, `list_resumes`, `get_resume`, `list_cover_letters`, `list_answers` |

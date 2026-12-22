@@ -6,7 +6,7 @@ You have access to the official LinearBits MCP server (`https://linearbits.com/a
 
 - **`learn:read`**: `search`, `fetch`, `search_learning`, `get_learning_progress`, `get_course_evidence`, `get_course_overview`, `get_lesson`, `get_problem`, `get_problem_solutions`, `get_skill_mastery`, `list_study_plans`, `get_study_plan`, `list_credentials`
 - **`learn:write`**: `save_problem_bookmark`, `create_study_plan`
-- **`workspace:read`**: `search_workspace`, `list_canvases`, `get_canvas`, `list_bookings`, `list_tickets`
+- **`workspace:read`**: `search_workspace`, `list_canvases`, `get_canvas`, `list_bookings`, `get_availability`, `list_tickets`
 - **`workspace:write`**: `create_canvas`, `append_canvas_note`
 - **`erp:read`**: `list_erp_workspaces`, `search_erp`
 - **`jobs:read`**: `search_jobs` (deprecated), `get_job`, `list_matches`, `list_applications`, `get_application`, `get_pipeline_summary`, `get_preferences`, `get_credits`, `get_setup_status`, `list_unread_mail`, `list_resumes`, `get_resume`, `list_cover_letters`, `list_answers`
