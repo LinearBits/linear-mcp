@@ -1,53 +1,41 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { writeFileAtomic } from './atomicFile.js';
 import { DEFAULT_OAUTH_SCOPES, PACKAGE_VERSION, normalizeMcpUrl } from './constants.js';
+import {
+  DEFAULT_FETCH_TIMEOUT_MS,
+  fetchWithTimeout,
+  raceWithSignal,
+  readJsonOrNull,
+} from './httpTimeout.js';
+import {
+  createPkcePair,
+  openBrowser,
+  openerCommand,
+  startOAuthCallbackServer,
+} from './oauthCallback.js';
+import {
+  clearStoredAuth,
+  defaultConfigDir,
+  getStoredAuth,
+  readTokenStore,
+  saveStoredAuth,
+  tokenStorePath,
+  writeTokenStore,
+} from './tokenStore.js';
 
-export function defaultConfigDir(env = process.env) {
-  if (env.LINEARBITS_MCP_CONFIG_DIR) {
-    return path.resolve(env.LINEARBITS_MCP_CONFIG_DIR);
-  }
-  if (process.platform === 'win32' && env.APPDATA) {
-    return path.join(env.APPDATA, 'linearbits-mcp');
-  }
-  const xdg = env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
-  return path.join(xdg, 'linearbits-mcp');
-}
-
-export function tokenStorePath(configDir = defaultConfigDir()) {
-  return path.join(configDir, 'tokens.json');
-}
-
-export function readTokenStore(configDir = defaultConfigDir()) {
-  const file = tokenStorePath(configDir);
-  try {
-    const raw = fs.readFileSync(file, 'utf8');
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-export function writeTokenStore(data, configDir = defaultConfigDir()) {
-  fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
-  writeFileAtomic(tokenStorePath(configDir), JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
-}
-
-export function clearStoredAuth(mcpUrl, configDir = defaultConfigDir()) {
-  const key = normalizeMcpUrl(mcpUrl);
-  const store = readTokenStore(configDir);
-  if (!Object.hasOwn(store, key)) {
-    return false;
-  }
-  delete store[key];
-  writeTokenStore(store, configDir);
-  return true;
-}
+export {
+  DEFAULT_FETCH_TIMEOUT_MS,
+  clearStoredAuth,
+  createPkcePair,
+  defaultConfigDir,
+  fetchWithTimeout,
+  getStoredAuth,
+  openBrowser,
+  openerCommand,
+  raceWithSignal,
+  readTokenStore,
+  tokenStorePath,
+  writeTokenStore,
+};
 
 export async function revokeStoredAuth(
   mcpUrl,
@@ -91,79 +79,6 @@ export async function revokeStoredAuth(
   }
   clearStoredAuth(endpoint, configDir);
   return { cleared: true, revoked, revokeError };
-}
-
-export function getStoredAuth(mcpUrl, configDir = defaultConfigDir()) {
-  const key = normalizeMcpUrl(mcpUrl);
-  const store = readTokenStore(configDir);
-  return store[key] || null;
-}
-
-function saveStoredAuth(mcpUrl, record, configDir = defaultConfigDir()) {
-  const key = normalizeMcpUrl(mcpUrl);
-  const store = readTokenStore(configDir);
-  store[key] = record;
-  writeTokenStore(store, configDir);
-}
-
-export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
-
-export async function raceWithSignal(promise, signal, makeAbortError) {
-  if (signal.aborted) {
-    throw signal.reason ?? makeAbortError();
-  }
-  let onAbort;
-  const abortPromise = new Promise((_, reject) => {
-    onAbort = () => reject(signal.reason ?? makeAbortError());
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-  const tracked = Promise.resolve().then(() => promise);
-  tracked.catch(() => {});
-  try {
-    return await Promise.race([tracked, abortPromise]);
-  } finally {
-    signal.removeEventListener('abort', onAbort);
-  }
-}
-
-export async function fetchWithTimeout(
-  fetchImpl,
-  url,
-  init = {},
-  timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
-) {
-  if (!(Number(timeoutMs) > 0) || init.signal) {
-    return fetchImpl(url, init);
-  }
-  const ms = Number(timeoutMs);
-  const signal = AbortSignal.timeout(ms);
-  const makeTimeoutError = () =>
-    new DOMException('The operation was aborted due to timeout', 'TimeoutError');
-  const keepAlive = setTimeout(() => {}, ms + 50);
-  try {
-    return await raceWithSignal(
-      Promise.resolve().then(() => fetchImpl(url, { ...init, signal })),
-      signal,
-      makeTimeoutError,
-    );
-  } finally {
-    clearTimeout(keepAlive);
-  }
-}
-
-export function createPkcePair() {
-  const verifier = crypto.randomBytes(48).toString('base64url');
-  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-  return { verifier, challenge };
-}
-
-async function readJsonOrNull(res) {
-  try {
-    const parsed = await res.json();
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
 }
 
 export async function discoverOAuthMetadata(
@@ -233,29 +148,6 @@ export async function discoverOAuthMetadata(
   };
 }
 
-/** The program that opens a URL. Never a shell: `cmd /c start` splits the URL at its first `&`. */
-export function openerCommand(platform, targetUrl) {
-  if (platform === 'darwin') return { command: 'open', args: [targetUrl] };
-  if (platform === 'win32') {
-    return { command: 'rundll32', args: ['url.dll,FileProtocolHandler', targetUrl] };
-  }
-  return { command: 'xdg-open', args: [targetUrl] };
-}
-
-export function openBrowser(targetUrl, platform = process.platform) {
-  const { command, args } = openerCommand(platform, targetUrl);
-  try {
-    const child = spawn(command, args, { stdio: 'ignore', detached: true });
-    // A missing opener (headless Linux, containers) is reported here, not thrown.
-    // The URL is already printed, so the user can still open it by hand.
-    child.on('error', () => {});
-    child.unref();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export async function refreshAccessToken({
   mcpUrl,
   record,
@@ -307,22 +199,6 @@ export async function refreshAccessToken({
   return next;
 }
 
-const CALLBACK_CLOSE_GRACE_MS = 250;
-
-// A browser can hold a preconnected socket open without sending a request,
-// which would keep close() waiting after the tokens are already saved.
-async function closeCallbackServer(server) {
-  const force = setTimeout(() => server.closeAllConnections(), CALLBACK_CLOSE_GRACE_MS);
-  try {
-    await new Promise((resolve) => {
-      server.close(() => resolve());
-      server.closeIdleConnections();
-    });
-  } finally {
-    clearTimeout(force);
-  }
-}
-
 export async function loginWithOAuth({
   mcpUrl,
   scopes = DEFAULT_OAUTH_SCOPES,
@@ -346,66 +222,8 @@ export async function loginWithOAuth({
 
   const state = crypto.randomBytes(24).toString('base64url');
   const { verifier, challenge } = createPkcePair();
-
-  let resolveCode;
-  let rejectCode;
-  const codePromise = new Promise((resolve, reject) => {
-    resolveCode = resolve;
-    rejectCode = reject;
-  });
-
-  const callbackServer = http.createServer((req, res) => {
-    res.setHeader('Connection', 'close');
-    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
-    if (reqUrl.pathname !== '/callback') {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Not found');
-      return;
-    }
-    const gotState = reqUrl.searchParams.get('state');
-    const errCode = reqUrl.searchParams.get('error');
-    const code = reqUrl.searchParams.get('code');
-    if (gotState !== state) {
-      // Ignore stray or mismatched callbacks so they cannot abort an in-flight login.
-      res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<h1>Invalid OAuth callback</h1><p>State mismatch. You can close this tab.</p>');
-      return;
-    }
-    if (errCode) {
-      res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<h1>LinearBits connection cancelled</h1><p>You can close this tab.</p>');
-      rejectCode(new Error(`OAuth authorization failed: ${errCode}`));
-      return;
-    }
-    if (!code) {
-      res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<h1>Invalid OAuth callback</h1><p>Missing authorization code.</p>');
-      rejectCode(new Error('OAuth callback missing authorization code'));
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(
-      '<!doctype html><html><body style="font-family:system-ui,sans-serif;padding:2rem;max-width:34rem;margin:auto">' +
-        '<h1>Connected to LinearBits</h1>' +
-        '<p>Authorization succeeded. You can close this window and return to your AI assistant.</p>' +
-        '</body></html>',
-    );
-    resolveCode(code);
-  });
-
-  await new Promise((resolve, reject) => {
-    callbackServer.once('error', reject);
-    callbackServer.listen(0, '127.0.0.1', resolve);
-  });
-
-  const addr = callbackServer.address();
-  const port = typeof addr === 'object' && addr ? addr.port : 0;
-  const redirectUri = `http://127.0.0.1:${port}/callback`;
-
-  const timer = setTimeout(() => {
-    rejectCode(new Error('Timed out waiting for OAuth approval in browser'));
-  }, timeoutMs);
-  timer.unref?.();
+  const callback = await startOAuthCallbackServer({ state, timeoutMs });
+  const { redirectUri, codePromise } = callback;
 
   try {
     const existing = getStoredAuth(endpoint, configDir);
@@ -500,8 +318,7 @@ export async function loginWithOAuth({
     saveStoredAuth(endpoint, record, configDir);
     return record;
   } finally {
-    clearTimeout(timer);
-    await closeCallbackServer(callbackServer);
+    await callback.close();
   }
 }
 

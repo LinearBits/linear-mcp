@@ -3,65 +3,22 @@ import {
   defaultConfigDir,
   getStoredAuth,
   loginWithOAuth,
-  raceWithSignal,
   refreshAccessToken,
   resolveAccessToken,
 } from './auth.js';
-import { PACKAGE_VERSION, normalizeMcpUrl } from './constants.js';
+import { normalizeMcpUrl } from './constants.js';
+import {
+  buildMcpRequestHeaders,
+  consumeSseStream,
+  dispatchMcpRequest,
+  formatHttpErrorMessage,
+  parseSseEvents,
+} from './streamableHttp.js';
+
+export { parseSseEvents };
 
 export const DEFAULT_BRIDGE_TIMEOUT_MS = 30_000;
 export const DEFAULT_EXPIRY_SKEW_MS = 5_000;
-
-function encodeMcpNameHeader(name) {
-  return /^[\x20-\x7e]+$/.test(name)
-    ? name
-    : `=?base64?${Buffer.from(name, 'utf8').toString('base64')}?=`;
-}
-
-function extractMcpTargetName(parsedReq) {
-  switch (parsedReq?.method) {
-    case 'tools/call':
-    case 'prompts/get':
-      return typeof parsedReq.params?.name === 'string' ? parsedReq.params.name : '';
-    case 'resources/read':
-      return typeof parsedReq.params?.uri === 'string' ? parsedReq.params.uri : '';
-    case 'completion/complete': {
-      const ref = parsedReq.params?.ref;
-      if (typeof ref?.name === 'string' && ref.name) return ref.name;
-      if (typeof ref?.uri === 'string' && ref.uri) return ref.uri;
-      return '';
-    }
-    default:
-      return '';
-  }
-}
-
-/**
- * Parse a text/event-stream body into discrete JSON-RPC payloads.
- */
-export function parseSseEvents(rawText) {
-  const events = [];
-  let dataLines = [];
-  for (const line of String(rawText).split(/\r\n|\r|\n/)) {
-    if (line === '') {
-      if (dataLines.length > 0) {
-        const joined = dataLines.join('\n').trim();
-        dataLines = [];
-        if (joined) events.push(joined);
-      }
-      continue;
-    }
-    if (line.startsWith(':')) continue;
-    if (line.startsWith('data:')) {
-      dataLines.push(line.startsWith('data: ') ? line.slice(6) : line.slice(5));
-    }
-  }
-  if (dataLines.length > 0) {
-    const joined = dataLines.join('\n').trim();
-    if (joined) events.push(joined);
-  }
-  return events;
-}
 
 export class StdioHttpBridge {
   constructor({
@@ -225,25 +182,11 @@ export class StdioHttpBridge {
   }
 
   buildHeaders(token, parsedReq) {
-    const headers = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json, text/event-stream',
-      Authorization: `Bearer ${token}`,
-      'User-Agent': `linearbits-mcp/${PACKAGE_VERSION}`,
-    };
-    const metaVersion = parsedReq?.params?._meta?.['io.modelcontextprotocol/protocolVersion'];
-    const version = metaVersion || this.protocolVersion;
-    if (version) {
-      headers['MCP-Protocol-Version'] = version;
-    }
-    if (version === '2026-07-28' && parsedReq?.method) {
-      headers['Mcp-Method'] = parsedReq.method;
-      const targetName = extractMcpTargetName(parsedReq);
-      if (targetName) {
-        headers['Mcp-Name'] = encodeMcpNameHeader(targetName);
-      }
-    }
-    return headers;
+    return buildMcpRequestHeaders({
+      token,
+      parsedReq,
+      protocolVersion: this.protocolVersion,
+    });
   }
 
   async sendRequest(rawLine) {
@@ -274,66 +217,25 @@ export class StdioHttpBridge {
       awaiting.clear();
     };
 
-    const dispatchOnce = async (token) => {
-      const timeoutMs = Number(this.timeoutMs);
-      if (!(timeoutMs > 0)) {
-        const res = await this.fetchImpl(this.mcpUrl, {
-          method: 'POST',
-          headers: this.buildHeaders(token, parsed),
-          body: rawLine,
-        });
-        return {
-          res,
-          touchTimeout: () => {},
-          clearAttemptTimeout: () => {},
-          raceTimeout: (promise) => promise,
-        };
-      }
-      const controller = new AbortController();
-      let timer = null;
-      const makeTimeoutError = () =>
-        new DOMException(`LinearBits MCP request timed out after ${timeoutMs}ms`, 'TimeoutError');
-      const touchTimeout = () => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {
-          controller.abort(makeTimeoutError());
-        }, timeoutMs);
-      };
-      const clearAttemptTimeout = () => {
-        if (timer) {
-          clearTimeout(timer);
-          timer = null;
-        }
-      };
-      const raceTimeout = (promise) => raceWithSignal(promise, controller.signal, makeTimeoutError);
-      touchTimeout();
-      try {
-        const res = await raceTimeout(
-          this.fetchImpl(this.mcpUrl, {
-            method: 'POST',
-            headers: this.buildHeaders(token, parsed),
-            body: rawLine,
-            signal: controller.signal,
-          }),
-        );
-        touchTimeout();
-        return { res, touchTimeout, clearAttemptTimeout, raceTimeout };
-      } catch (err) {
-        clearAttemptTimeout();
-        throw err;
-      }
-    };
+    const dispatch = (token) =>
+      dispatchMcpRequest({
+        fetchImpl: this.fetchImpl,
+        mcpUrl: this.mcpUrl,
+        headers: this.buildHeaders(token, parsed),
+        body: rawLine,
+        timeoutMs: this.timeoutMs,
+      });
 
     let attempt = null;
     try {
       let token = await this.ensureToken();
-      attempt = await dispatchOnce(token);
+      attempt = await dispatch(token);
 
       if (attempt.res.status === 401 && !this.staticToken) {
         attempt.clearAttemptTimeout();
         attempt.res.body?.cancel?.().catch(() => {});
         token = await this.ensureToken({ forceRefresh: true, failedToken: token });
-        attempt = await dispatchOnce(token);
+        attempt = await dispatch(token);
       }
 
       const { res, touchTimeout, raceTimeout } = attempt;
@@ -345,70 +247,23 @@ export class StdioHttpBridge {
       if (!res.ok) {
         const errText = await raceTimeout(res.text());
         if (expectsReply) {
-          let message = `LinearBits MCP HTTP ${res.status}`;
-          try {
-            const errJson = JSON.parse(errText);
-            if (errJson?.error?.message) message = errJson.error.message;
-            else if (errJson?.error && typeof errJson.error === 'string') message = errJson.error;
-          } catch {
-            if (errText.trim()) message = `${message}: ${errText.trim().slice(0, 200)}`;
-          }
-          failAwaiting(message);
+          failAwaiting(formatHttpErrorMessage(res.status, errText));
         }
         return;
       }
 
       const contentType = String(res.headers.get('content-type') || '').toLowerCase();
       if (contentType.includes('text/event-stream')) {
-        if (res.body && typeof res.body.getReader === 'function') {
-          const reader = res.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = '';
-          let carryCr = false;
-          const appendDecoded = (decoded, flush = false) => {
-            let text = (carryCr ? '\r' : '') + decoded;
-            carryCr = false;
-            if (!flush && text.endsWith('\r')) {
-              carryCr = true;
-              text = text.slice(0, -1);
-            }
-            buffer += text.replace(/\r\n|\r/g, '\n');
-          };
-          try {
-            while (true) {
-              const { value, done } = await raceTimeout(reader.read());
-              if (done) break;
-              touchTimeout();
-              appendDecoded(decoder.decode(value, { stream: true }), false);
-              const boundary = buffer.lastIndexOf('\n\n');
-              if (boundary !== -1) {
-                const chunk = buffer.slice(0, boundary + 2);
-                buffer = buffer.slice(boundary + 2);
-                for (const payload of parseSseEvents(chunk)) {
-                  this.relay(parsed, payload, awaiting);
-                }
-                // The server may hold the stream open after its final response.
-                if (expectsReply && awaiting.size === 0) {
-                  reader.cancel().catch(() => {});
-                  return;
-                }
-              }
-            }
-          } catch (streamErr) {
-            reader.cancel?.().catch(() => {});
-            throw streamErr;
-          }
-          appendDecoded(decoder.decode(), true);
-          for (const payload of parseSseEvents(buffer)) {
-            this.relay(parsed, payload, awaiting);
-          }
-        } else {
-          const text = await raceTimeout(res.text());
-          for (const payload of parseSseEvents(text)) {
-            this.relay(parsed, payload, awaiting);
-          }
+        const stoppedEarly = await consumeSseStream({
+          res,
+          raceTimeout,
+          touchTimeout,
+          onPayload: (payload) => this.relay(parsed, payload, awaiting),
+          shouldStop: () => expectsReply && awaiting.size === 0,
+        });
+        if (!stoppedEarly) {
+          failAwaiting('LinearBits MCP closed the stream without a response');
         }
-        failAwaiting('LinearBits MCP closed the stream without a response');
         return;
       }
 

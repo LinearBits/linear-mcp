@@ -6,15 +6,19 @@ This guide describes the code on `main`. The released 1.0.0 `.mcpb` file is olde
 
 ## The parts
 
-| Part        | Source                  | Responsibility                                                  |
-| ----------- | ----------------------- | --------------------------------------------------------------- |
-| CLI         | `bin/linearbits-mcp.js` | Parses arguments and runs one command                           |
-| Bridge      | `src/bridge.js`         | Relays messages between a local client and the endpoint         |
-| Sign-in     | `src/auth.js`           | OAuth discovery, registration, login, refresh and token storage |
-| Installer   | `src/clients.js`        | Knows each client's configuration file and entry format         |
-| Diagnostics | `src/doctor.js`         | Runs the `doctor` checks                                        |
-| File writes | `src/atomicFile.js`     | Replaces a file only after the new content is written           |
-| Constants   | `src/constants.js`      | Version, default endpoint, default scopes and install links     |
+| Part             | Source                  | Responsibility                                                     |
+| ---------------- | ----------------------- | ------------------------------------------------------------------ |
+| CLI              | `bin/linearbits-mcp.js` | Parses arguments and runs one command                              |
+| Bridge           | `src/bridge.js`         | Manages stdio framing, auth retry, and message relaying            |
+| Streamable HTTP  | `src/streamableHttp.js` | Builds protocol headers, dispatches HTTP/SSE, parses SSE events    |
+| Sign-in          | `src/auth.js`           | OAuth discovery, registration, login, refresh, and revocation      |
+| Token storage    | `src/tokenStore.js`     | Config dir resolution and `tokens.json` CRUD                       |
+| OAuth callback   | `src/oauthCallback.js`  | PKCE pair generation, browser opener, and loopback callback server |
+| HTTP timeouts    | `src/httpTimeout.js`    | Abortable fetch timeout and signal racing helpers                  |
+| Installer        | `src/clients.js`        | Knows each client's configuration file and entry format            |
+| Diagnostics      | `src/doctor.js`         | Runs the `doctor` checks                                           |
+| File writes      | `src/atomicFile.js`     | Replaces a file only after the new content is written              |
+| Constants        | `src/constants.js`      | Version, default endpoint, default scopes and install links        |
 
 The code is plain JavaScript in ES modules, with no build step and no dependencies. A client can therefore start it from a clone or from the `.mcpb` file without an install.
 
@@ -117,8 +121,9 @@ The [server card](https://linearbits.com/.well-known/mcp/server-card.json) shows
 
 | Command                             | Proves                                                                      |
 | ----------------------------------- | --------------------------------------------------------------------------- |
-| `npm run validate`                  | Manifests agree on version, name and endpoint                               |
-| `npm test`                          | Sign-in, refresh, relaying, installer output and manifests behave as tested |
-| `npm run build:mcpb`                | The Claude Desktop extension can be packed. It needs the `zip` command      |
-| `npm run check`                     | All three. CI runs this on every pull request                               |
-| `node bin/linearbits-mcp.js doctor` | The live server answers as expected                                         |
+| `npm run arch`                      | Enforces the downward module DAG, no `export *`, Markdown links, and file-size ratchet |
+| `npm run validate`                  | Manifests agree on version, name and endpoint                                          |
+| `npm test`                          | Sign-in, refresh, relaying, installer output and manifests behave as tested            |
+| `npm run build:mcpb`                | The Claude Desktop extension can be packed. It needs the `zip` command                 |
+| `npm run check`                     | All four. CI runs this on every pull request                                           |
+| `node bin/linearbits-mcp.js doctor` | The live server answers as expected                                                    |
