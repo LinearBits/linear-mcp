@@ -16,6 +16,9 @@ function defaultKeyPath() {
 function readRawPrivateHex(keyPath) {
   const pem = fs.readFileSync(keyPath, 'utf8');
   const key = crypto.createPrivateKey(pem);
+  if (key.asymmetricKeyType !== 'ed25519') {
+    throw new Error(`Expected an Ed25519 private key at ${keyPath}, got ${key.asymmetricKeyType}`);
+  }
   const der = key.export({ type: 'pkcs8', format: 'der' });
   return der.subarray(der.length - 32).toString('hex');
 }

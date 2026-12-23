@@ -291,9 +291,10 @@ export function installForClient(
   const normalizedUrl = normalizeMcpUrl(mcpUrl);
   const filePath = client.configPath;
 
+  const trimmedToken = String(token || '').trim();
   if (client.format === 'toml') {
     const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : '';
-    const section = client.buildTomlSection({ mcpUrl: normalizedUrl, token });
+    const section = client.buildTomlSection({ mcpUrl: normalizedUrl, token: trimmedToken });
     const next = upsertTomlServerSection(existing, section);
     if (!dryRun) {
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -310,7 +311,7 @@ export function installForClient(
   doc[rootKey].linearbits = cleanEmptyEnv(
     client.buildEntry({
       mcpUrl: normalizedUrl,
-      token: String(token || '').trim(),
+      token: trimmedToken,
       localBridge,
     }),
   );

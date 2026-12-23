@@ -57,7 +57,14 @@ export async function startOAuthCallbackServer({ state, timeoutMs }) {
 
   const server = http.createServer((req, res) => {
     res.setHeader('Connection', 'close');
-    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    let reqUrl;
+    try {
+      reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Bad request');
+      return;
+    }
     if (reqUrl.pathname !== '/callback') {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not found');

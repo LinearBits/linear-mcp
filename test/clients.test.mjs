@@ -221,6 +221,9 @@ describe('client config writes', () => {
         'https://keep.example/mcp',
       );
       assert.ok(!fs.readFileSync(codexPath, 'utf8').includes('linearbits'));
+
+      installClients({ ...opts, targets: ['codex'], token: '   ' });
+      assert.ok(!fs.readFileSync(codexPath, 'utf8').includes('bearer_token_env_var'));
     } finally {
       fs.rmSync(fakeHome, { recursive: true, force: true });
     }

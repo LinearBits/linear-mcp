@@ -839,4 +839,24 @@ describe('doctor', () => {
       fs.rmSync(configDir, { recursive: true, force: true });
     }
   });
+
+  it('matches Access-Control-Allow-Headers entries strictly instead of substrings', async () => {
+    const report = await runDoctor({
+      mcpUrl: 'https://example.test/api/mcp',
+      env: {},
+      fetchImpl: async (url, init = {}) => {
+        if (init.method === 'OPTIONS') {
+          return new Response(null, {
+            status: 204,
+            headers: {
+              'Access-Control-Allow-Origin': 'https://claude.ai',
+              'Access-Control-Allow-Headers': 'X-Authorization-Hint, Content-Type',
+            },
+          });
+        }
+        return new Response('', { status: 404 });
+      },
+    });
+    assert.equal(report.checks.find((c) => c.name === 'CORS Preflight').ok, false);
+  });
 });

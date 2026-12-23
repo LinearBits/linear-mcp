@@ -83,7 +83,7 @@ function parseClientTargets(args, flags) {
 }
 
 function formatExpiry(expiresAt) {
-  if (!expiresAt) return '';
+  if (!Number.isFinite(expiresAt) || expiresAt <= 0) return '';
   const ms = expiresAt - Date.now();
   if (ms <= 0) return ' (expired — will refresh automatically)';
   const mins = Math.round(ms / 60_000);
@@ -146,9 +146,12 @@ async function main() {
   }
 
   const command = args[0] || 'serve';
-  const mcpUrl = normalizeMcpUrl(flags.url);
   const token = String(flags.token || process.env.LINEARBITS_MCP_TOKEN || '').trim();
-  const configDir = flags['config-dir'] ? String(flags['config-dir']) : defaultConfigDir();
+  if (flags['config-dir'] !== undefined && !String(flags['config-dir']).trim()) {
+    throw new Error('Option --config-dir requires a non-empty path');
+  }
+  const configDir = flags['config-dir'] !== undefined ? String(flags['config-dir']) : defaultConfigDir();
+  const mcpUrl = command === 'uninstall' ? '' : normalizeMcpUrl(flags.url);
 
   switch (command) {
     case 'serve': {
@@ -200,7 +203,10 @@ async function main() {
         hasEnvToken: Boolean(token),
         oauthConnected: Boolean(stored?.accessToken),
         scopes: stored?.scope || null,
-        expiresAt: stored?.expiresAt ? new Date(stored.expiresAt).toISOString() : null,
+        expiresAt:
+          Number.isFinite(stored?.expiresAt) && stored.expiresAt > 0
+            ? new Date(stored.expiresAt).toISOString()
+            : null,
       };
       if (flags.json) {
         process.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
@@ -246,7 +252,7 @@ async function main() {
       }
       const updated = results.filter((r) => r.updated);
       if (updated.length === 0) return;
-      if (token && updated.some((r) => r.client !== 'codex')) {
+      if (!flags['dry-run'] && token && updated.some((r) => r.client !== 'codex')) {
         process.stderr.write(
           'Warning: the token was written in plain text to non-Codex client config files.\n',
         );

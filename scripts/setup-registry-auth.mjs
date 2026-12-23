@@ -14,6 +14,11 @@ export function generateRegistryAuthProof(keyPath = defaultKeyPath(), { overwrit
   let privateKey;
   if (fs.existsSync(keyPath) && !overwrite) {
     privateKey = crypto.createPrivateKey(fs.readFileSync(keyPath, 'utf8'));
+    if (privateKey.asymmetricKeyType !== 'ed25519') {
+      throw new Error(
+        `Expected an Ed25519 private key at ${keyPath}, got ${privateKey.asymmetricKeyType}`,
+      );
+    }
   } else {
     const pair = crypto.generateKeyPairSync('ed25519');
     privateKey = pair.privateKey;

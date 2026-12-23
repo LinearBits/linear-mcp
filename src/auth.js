@@ -81,6 +81,12 @@ export async function revokeStoredAuth(
   return { cleared: true, revoked, revokeError };
 }
 
+function computeExpiresAt(rawExpiresIn) {
+  const parsed = Number(rawExpiresIn);
+  const expiresIn = Number.isFinite(parsed) && parsed > 0 ? parsed : 3600;
+  return Date.now() + Math.max(60, expiresIn - 30) * 1000;
+}
+
 export async function discoverOAuthMetadata(
   mcpUrl,
   fetchImpl = fetch,
@@ -110,7 +116,9 @@ export async function discoverOAuthMetadata(
     }
   }
 
-  const authIssuer = protectedResource?.authorization_servers?.[0]?.replace(/\/+$/, '') || origin;
+  const rawIssuer = protectedResource?.authorization_servers?.[0];
+  const authIssuer =
+    (typeof rawIssuer === 'string' && rawIssuer.replace(/\/+$/, '')) || origin;
   const authCandidates = [];
   if (authIssuer === origin && u.pathname && u.pathname !== '/') {
     authCandidates.push(`${authIssuer}/.well-known/oauth-authorization-server${u.pathname}`);
@@ -186,13 +194,12 @@ export async function refreshAccessToken({
   if (!data?.access_token) {
     return null;
   }
-  const expiresIn = Number(data.expires_in) || 3600;
   const next = {
     ...record,
     accessToken: data.access_token,
     refreshToken: data.refresh_token || record.refreshToken,
     scope: data.scope || record.scope,
-    expiresAt: Date.now() + Math.max(60, expiresIn - 30) * 1000,
+    expiresAt: computeExpiresAt(data.expires_in),
     updatedAt: new Date().toISOString(),
   };
   saveStoredAuth(mcpUrl, next, configDir);
@@ -227,7 +234,8 @@ export async function loginWithOAuth({
 
   try {
     const existing = getStoredAuth(endpoint, configDir);
-    let clientId = existing?.clientId;
+    let clientId =
+      existing?.tokenEndpoint === authServer.token_endpoint ? existing?.clientId : undefined;
     if (!clientId) {
       const regRes = await fetchWithTimeout(
         fetchImpl,
@@ -302,7 +310,6 @@ export async function loginWithOAuth({
     if (typeof tok?.access_token !== 'string' || !tok.access_token.trim()) {
       throw new Error('OAuth token endpoint returned an invalid access_token');
     }
-    const expiresIn = Number(tok.expires_in) || 3600;
     const record = {
       mcpUrl: endpoint,
       resource,
@@ -312,7 +319,7 @@ export async function loginWithOAuth({
       accessToken: tok.access_token,
       refreshToken: tok.refresh_token || '',
       scope: tok.scope || scopes,
-      expiresAt: Date.now() + Math.max(60, expiresIn - 30) * 1000,
+      expiresAt: computeExpiresAt(tok.expires_in),
       updatedAt: new Date().toISOString(),
     };
     saveStoredAuth(endpoint, record, configDir);

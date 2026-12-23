@@ -172,6 +172,9 @@ export class StdioHttpBridge {
         this.cacheRecord(resolved.record, resolved.token);
         return resolved.token;
       }
+      if (this.refreshPromise) {
+        return await this.refreshPromise;
+      }
       return this.isFreshAuth(this.cachedAuth) ? this.cachedAuth.token : resolved.token;
     })();
     try {
@@ -240,6 +243,7 @@ export class StdioHttpBridge {
 
       const { res, touchTimeout, raceTimeout } = attempt;
       if (res.status === 202 || res.status === 204) {
+        res.body?.cancel?.().catch(() => {});
         failAwaiting(`LinearBits MCP returned HTTP ${res.status} without a response`);
         return;
       }

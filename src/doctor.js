@@ -122,10 +122,16 @@ export async function runDoctor({
         timeoutMs,
       );
       const allowOrigin = res.headers.get('access-control-allow-origin') || '';
-      const allowHeaders = (res.headers.get('access-control-allow-headers') || '').toLowerCase();
+      const allowedHeaderList = (res.headers.get('access-control-allow-headers') || '')
+        .toLowerCase()
+        .split(',')
+        .map((h) => h.trim())
+        .filter(Boolean);
       const originOk = allowOrigin === '*' || allowOrigin === CORS_TEST_ORIGIN;
-      const headersOk = allowHeaders.includes('*') || allowHeaders.includes('authorization');
+      const headersOk =
+        allowedHeaderList.includes('*') || allowedHeaderList.includes('authorization');
       const ok = (res.status === 200 || res.status === 204) && originOk && headersOk;
+      const allowHeaders = allowedHeaderList.join(', ');
       return {
         name: 'CORS Preflight',
         url: endpoint,
@@ -159,8 +165,11 @@ export async function runDoctor({
     probeCors(),
   ]);
 
-  const advertisedAuth = prm.data?.authorization_servers?.[0]?.replace(/\/+$/, '');
-  const issuer = asm.data?.issuer?.replace(/\/+$/, '');
+  const rawAdvertisedAuth = prm.data?.authorization_servers?.[0];
+  const rawIssuer = asm.data?.issuer;
+  const advertisedAuth =
+    typeof rawAdvertisedAuth === 'string' ? rawAdvertisedAuth.replace(/\/+$/, '') : '';
+  const issuer = typeof rawIssuer === 'string' ? rawIssuer.replace(/\/+$/, '') : '';
   if (prm.check.ok && asm.check.ok && advertisedAuth && issuer && advertisedAuth !== issuer) {
     prm.check.ok = false;
     prm.check.summary += ` — issuer mismatch (${advertisedAuth} != ${issuer})`;

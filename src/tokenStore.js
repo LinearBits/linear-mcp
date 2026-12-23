@@ -59,7 +59,7 @@ export function clearStoredAuth(mcpUrl, configDir = defaultConfigDir()) {
 export function getStoredAuth(mcpUrl, configDir = defaultConfigDir()) {
   const key = normalizeMcpUrl(mcpUrl);
   const store = readTokenStore(configDir);
-  return store[key] || null;
+  return Object.hasOwn(store, key) ? store[key] : null;
 }
 
 export function saveStoredAuth(mcpUrl, record, configDir = defaultConfigDir()) {
