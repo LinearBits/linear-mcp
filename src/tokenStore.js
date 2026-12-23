@@ -21,13 +21,23 @@ export function tokenStorePath(configDir = defaultConfigDir()) {
 
 export function readTokenStore(configDir = defaultConfigDir()) {
   const file = tokenStorePath(configDir);
+  let raw;
   try {
-    const raw = fs.readFileSync(file, 'utf8');
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
+    raw = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return {};
+    throw err;
   }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`The saved sign-in file is damaged: ${file}. Delete it and sign in again.`);
+  }
+  return parsed;
 }
 
 export function writeTokenStore(data, configDir = defaultConfigDir()) {
