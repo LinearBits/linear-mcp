@@ -23,8 +23,10 @@ function readRawPrivateHex(keyPath) {
 function main() {
   const remoteOnly = process.argv.includes('--remote-only');
   const keyIdx = process.argv.indexOf('--key-file');
-  const keyPath =
-    keyIdx !== -1 && process.argv[keyIdx + 1] ? process.argv[keyIdx + 1] : defaultKeyPath();
+  if (keyIdx !== -1 && (!process.argv[keyIdx + 1] || process.argv[keyIdx + 1].startsWith('-'))) {
+    throw new Error('--key-file requires a path argument.');
+  }
+  const keyPath = keyIdx !== -1 ? process.argv[keyIdx + 1] : defaultKeyPath();
   const domain = 'linearbits.com';
 
   if (!fs.existsSync(keyPath)) {

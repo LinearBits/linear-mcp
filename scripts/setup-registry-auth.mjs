@@ -37,10 +37,13 @@ export function generateRegistryAuthProof(keyPath = defaultKeyPath(), { overwrit
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const keyArgIdx = process.argv.indexOf('--key-file');
-  const keyPath =
-    keyArgIdx !== -1 && process.argv[keyArgIdx + 1]
-      ? process.argv[keyArgIdx + 1]
-      : defaultKeyPath();
+  if (
+    keyArgIdx !== -1 &&
+    (!process.argv[keyArgIdx + 1] || process.argv[keyArgIdx + 1].startsWith('-'))
+  ) {
+    throw new Error('--key-file requires a path argument.');
+  }
+  const keyPath = keyArgIdx !== -1 ? process.argv[keyArgIdx + 1] : defaultKeyPath();
   const overwrite = process.argv.includes('--force');
   const { keyPath: savedPath, record } = generateRegistryAuthProof(keyPath, { overwrite });
   process.stdout.write(
