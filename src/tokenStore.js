@@ -28,9 +28,14 @@ export function readTokenStore(configDir = defaultConfigDir()) {
     if (err && err.code === 'ENOENT') return {};
     throw err;
   }
-  const parsed = JSON.parse(raw);
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = null;
+  }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`Invalid token store format in ${file}`);
+    throw new Error(`The saved sign-in file is damaged: ${file}. Delete it and sign in again.`);
   }
   return parsed;
 }
