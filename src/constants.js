@@ -6,7 +6,7 @@ export const DEFAULT_APP_URL = 'https://linearbits.com';
 export const DOCS_URL = 'https://linearbits.com/mcp';
 export const REPO_URL = 'https://github.com/LinearBits/linear-mcp';
 export const MCPB_DOWNLOAD_URL = `${REPO_URL}/releases/latest/download/linearbits.mcpb`;
-export const DEFAULT_OAUTH_SCOPES = 'learn:read workspace:read jobs:read erp:read';
+export const DEFAULT_OAUTH_SCOPES = 'profile:read learn:read workspace:read jobs:read erp:read';
 export const SUPPORTED_PROTOCOL_VERSIONS = [
   '2026-07-28',
   '2025-11-25',
