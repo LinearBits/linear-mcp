@@ -63,7 +63,7 @@ Opens the LinearBits approval page and stores the tokens it receives. The page a
 
 | Option                | Purpose                                                                                              |
 | --------------------- | ---------------------------------------------------------------------------------------------------- |
-| `--scopes "<scopes>"` | Permissions to request, separated by spaces. Default: `learn:read workspace:read jobs:read erp:read` |
+| `--scopes "<scopes>"` | Permissions to request, separated by spaces. Default: `profile:read learn:read workspace:read jobs:read erp:read` |
 | `--config-dir <path>` | Folder that holds `tokens.json`                                                                      |
 
 A write scope also brings its read scope. The approval page does not tick write permissions for you, so tick the ones you want. The [permission table](../README.md#permissions--tool-catalog) lists what each scope allows.

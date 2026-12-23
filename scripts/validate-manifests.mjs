@@ -8,11 +8,13 @@ import { DEFAULT_MCP_URL, PACKAGE_VERSION, SERVER_REGISTRY_NAME } from '../src/c
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CANONICAL_SCOPES = [
+  'profile:read',
   'learn:read',
   'learn:write',
   'workspace:read',
   'workspace:write',
   'erp:read',
+  'erp:write',
   'jobs:read',
   'jobs:write',
 ];
