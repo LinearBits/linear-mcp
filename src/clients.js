@@ -298,7 +298,7 @@ export function installForClient(
     const next = upsertTomlServerSection(existing, section);
     if (!dryRun) {
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      writeFileAtomic(filePath, next);
+      writeFileAtomic(filePath, next, trimmedToken ? { mode: 0o600 } : undefined);
     }
     return { client: client.id, label: client.label, path: filePath, updated: true, dryRun };
   }
@@ -318,7 +318,11 @@ export function installForClient(
 
   if (!dryRun) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    writeFileAtomic(filePath, JSON.stringify(doc, null, 2) + '\n');
+    writeFileAtomic(
+      filePath,
+      JSON.stringify(doc, null, 2) + '\n',
+      trimmedToken ? { mode: 0o600 } : undefined,
+    );
   }
 
   return { client: client.id, label: client.label, path: filePath, updated: true, dryRun };

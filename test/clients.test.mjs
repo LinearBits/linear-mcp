@@ -228,4 +228,27 @@ describe('client config writes', () => {
       fs.rmSync(fakeHome, { recursive: true, force: true });
     }
   });
+
+  it(
+    'writes 0600 permissions for client configs when storing a PAT token',
+    { skip: process.platform === 'win32' && 'POSIX modes only' },
+    () => {
+      const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-pat-mode-'));
+      try {
+        const opts = { platform: 'darwin', home: fakeHome, env: {} };
+        const res = installClients({
+          ...opts,
+          targets: ['cursor', 'codex'],
+          token: 'lbpat_secret_123',
+        });
+        assert.equal(res.length, 2);
+        for (const entry of res) {
+          assert.equal(entry.updated, true);
+          assert.equal(fs.statSync(entry.path).mode & 0o777, 0o600, entry.path);
+        }
+      } finally {
+        fs.rmSync(fakeHome, { recursive: true, force: true });
+      }
+    },
+  );
 });

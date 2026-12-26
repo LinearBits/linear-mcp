@@ -567,4 +567,79 @@ describe('logout and revocation', () => {
       assert.equal(getStoredAuth(mcpUrl, configDir), null);
     });
   });
+
+  it('rejects insecure or credential-bearing OAuth discovery URLs', async () => {
+    const mcpUrl = 'https://mcp.example.com/api/mcp';
+    const makeFetch = (protectedResource, authServer) => async (url) => {
+      if (String(url).includes('oauth-protected-resource')) {
+        return new Response(JSON.stringify(protectedResource), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify(authServer), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    await assert.rejects(
+      () =>
+        discoverOAuthMetadata(
+          mcpUrl,
+          makeFetch(
+            { resource: mcpUrl, authorization_servers: ['http://evil.example.com'] },
+            {},
+          ),
+        ),
+      /insecure scheme http:/,
+    );
+
+    await assert.rejects(
+      () =>
+        discoverOAuthMetadata(
+          mcpUrl,
+          makeFetch(
+            { resource: mcpUrl, authorization_servers: ['https://auth.example.com'] },
+            {
+              authorization_endpoint: 'javascript:alert(1)',
+              token_endpoint: 'https://auth.example.com/token',
+            },
+          ),
+        ),
+      /insecure scheme javascript:/,
+    );
+
+    await assert.rejects(
+      () =>
+        discoverOAuthMetadata(
+          mcpUrl,
+          makeFetch(
+            { resource: mcpUrl, authorization_servers: ['https://auth.example.com'] },
+            {
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://user:pass@auth.example.com/token',
+            },
+          ),
+        ),
+      /credentials in URL are not allowed/,
+    );
+
+    const record = {
+      mcpUrl,
+      resource: mcpUrl,
+      clientId: 'c1',
+      tokenEndpoint: 'http://evil.example.com/token',
+      refreshToken: 'r1',
+    };
+    await assert.rejects(
+      () =>
+        refreshAccessToken({
+          mcpUrl,
+          record,
+          fetchImpl: () => assert.fail('must not fetch insecure token endpoint'),
+        }),
+      /insecure scheme http:/,
+    );
+  });
 });
