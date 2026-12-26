@@ -1,6 +1,6 @@
 {
   "name": "@linearbits/mcp",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Official LinearBits MCP server CLI: zero-dependency stdio-to-Streamable-HTTP OAuth 2.1 bridge, universal LLM client auto-installer, and live diagnostics.",
   "keywords": [
     "ai-assistant",
