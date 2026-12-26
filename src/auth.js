@@ -51,6 +51,11 @@ export async function revokeStoredAuth(
   const tokenToRevoke = record.refreshToken || record.accessToken || '';
   if (!localOnly && record.revocationEndpoint && tokenToRevoke) {
     try {
+      const revocationUrl = validateOAuthEndpointUrl(
+        record.revocationEndpoint,
+        endpoint,
+        'revocation_endpoint',
+      );
       const body = new URLSearchParams({ token: tokenToRevoke });
       if (record.refreshToken) {
         body.set('token_type_hint', 'refresh_token');
@@ -60,7 +65,7 @@ export async function revokeStoredAuth(
       }
       const res = await fetchWithTimeout(
         fetchImpl,
-        record.revocationEndpoint,
+        revocationUrl,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -79,6 +84,39 @@ export async function revokeStoredAuth(
   }
   clearStoredAuth(endpoint, configDir);
   return { cleared: true, revoked, revokeError };
+}
+
+function isLoopbackHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
+}
+
+function validateOAuthEndpointUrl(rawUrl, mcpUrl, label) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    throw new Error(`Invalid OAuth ${label}: URL must be a non-empty string`);
+  }
+  let parsed;
+  let mcpParsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+    mcpParsed = new URL(mcpUrl);
+  } catch {
+    throw new Error(`Invalid OAuth ${label}: malformed URL`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`Invalid OAuth ${label}: credentials in URL are not allowed`);
+  }
+  if (parsed.protocol === 'https:') {
+    return parsed.toString();
+  }
+  if (
+    parsed.protocol === 'http:' &&
+    isLoopbackHost(mcpParsed.hostname) &&
+    isLoopbackHost(parsed.hostname)
+  ) {
+    return parsed.toString();
+  }
+  throw new Error(`Invalid OAuth ${label}: insecure scheme ${parsed.protocol}`);
 }
 
 function computeExpiresAt(rawExpiresIn) {
@@ -118,7 +156,12 @@ export async function discoverOAuthMetadata(
 
   const rawIssuer = protectedResource?.authorization_servers?.[0];
   const authIssuer =
-    (typeof rawIssuer === 'string' && rawIssuer.replace(/\/+$/, '')) || origin;
+    typeof rawIssuer === 'string' && rawIssuer.trim()
+      ? validateOAuthEndpointUrl(rawIssuer, endpoint, 'authorization_servers[0]').replace(
+          /\/+$/,
+          '',
+        )
+      : origin;
   const authCandidates = [];
   if (authIssuer === origin && u.pathname && u.pathname !== '/') {
     authCandidates.push(`${authIssuer}/.well-known/oauth-authorization-server${u.pathname}`);
@@ -148,6 +191,30 @@ export async function discoverOAuthMetadata(
   if (!authServer?.authorization_endpoint || !authServer?.token_endpoint) {
     throw new Error(`Could not discover OAuth 2.1 metadata for ${endpoint}`);
   }
+  authServer.authorization_endpoint = validateOAuthEndpointUrl(
+    authServer.authorization_endpoint,
+    endpoint,
+    'authorization_endpoint',
+  );
+  authServer.token_endpoint = validateOAuthEndpointUrl(
+    authServer.token_endpoint,
+    endpoint,
+    'token_endpoint',
+  );
+  if (authServer.registration_endpoint) {
+    authServer.registration_endpoint = validateOAuthEndpointUrl(
+      authServer.registration_endpoint,
+      endpoint,
+      'registration_endpoint',
+    );
+  }
+  if (authServer.revocation_endpoint) {
+    authServer.revocation_endpoint = validateOAuthEndpointUrl(
+      authServer.revocation_endpoint,
+      endpoint,
+      'revocation_endpoint',
+    );
+  }
 
   return {
     resource: protectedResource?.resource || endpoint,
@@ -166,15 +233,21 @@ export async function refreshAccessToken({
   if (!record?.refreshToken || !record?.clientId || !record?.tokenEndpoint) {
     return null;
   }
+  const endpoint = normalizeMcpUrl(mcpUrl);
+  const tokenEndpoint = validateOAuthEndpointUrl(
+    record.tokenEndpoint,
+    endpoint,
+    'token_endpoint',
+  );
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: record.refreshToken,
     client_id: record.clientId,
-    resource: record.resource || normalizeMcpUrl(mcpUrl),
+    resource: record.resource || endpoint,
   });
   const res = await fetchWithTimeout(
     fetchImpl,
-    record.tokenEndpoint,
+    tokenEndpoint,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },

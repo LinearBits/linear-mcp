@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "linearbits",
   "display_name": "LinearBits",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Connect Claude Desktop to your LinearBits learning progress, coding problems, study plans, workspace canvases, ERP workspaces, and Jobs pipeline.",
   "long_description": "Official LinearBits Model Context Protocol extension. Connects Claude Desktop to https://linearbits.com/api/mcp using OAuth 2.1 + PKCE browser sign-in or an optional scoped Personal Access Token (lb_pat_...).",
   "author": {

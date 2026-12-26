@@ -1,7 +1,7 @@
 {
   "name": "linearbits",
   "displayName": "LinearBits",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Connect to your LinearBits learning progress, coding problems, study plans, workspace canvases, ERP workspaces, and Jobs pipeline via MCP.",
   "author": {
     "name": "LinearBits",
