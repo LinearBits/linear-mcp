@@ -9,7 +9,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_DIR = path.join(ROOT, 'dist');
 const OUT_FILE = path.join(DIST_DIR, 'linearbits.mcpb');
 
-export function buildMcpbBundle(outPath = OUT_FILE) {
+export function buildMcpbBundle(requestedPath = OUT_FILE) {
+  // `zip` runs inside the staging folder, where a relative path would point at the wrong place.
+  const outPath = path.resolve(requestedPath);
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'linearbits-mcpb-'));
   try {
     fs.copyFileSync(path.join(ROOT, 'mcpb', 'manifest.json'), path.join(stage, 'manifest.json'));
@@ -49,7 +51,17 @@ export function buildMcpbBundle(outPath = OUT_FILE) {
       fs.unlinkSync(outPath);
     }
 
-    execFileSync('zip', ['-X', '-q', '-r', outPath, '.'], { cwd: stage });
+    try {
+      execFileSync('zip', ['-X', '-q', '-r', outPath, '.'], { cwd: stage });
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
+      throw new Error(
+        'The `zip` program is needed to build the bundle. Install it and try again.',
+        {
+          cause: err,
+        },
+      );
+    }
     const size = fs.statSync(outPath).size;
     return { outPath, size };
   } finally {

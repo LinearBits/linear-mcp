@@ -82,7 +82,13 @@ export async function startOAuthCallbackServer({ state, timeoutMs }) {
     if (errCode) {
       res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end('<h1>LinearBits connection cancelled</h1><p>You can close this tab.</p>');
-      rejectCode(new Error(`OAuth authorization failed: ${errCode}`));
+      const detail = String(reqUrl.searchParams.get('error_description') || '')
+        .replace(/[^\x20-\x7e]+/g, ' ')
+        .trim()
+        .slice(0, 200);
+      rejectCode(
+        new Error(`OAuth authorization failed: ${errCode}${detail ? ` (${detail})` : ''}`),
+      );
       return;
     }
     if (!code) {

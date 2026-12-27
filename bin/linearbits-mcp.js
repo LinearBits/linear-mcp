@@ -10,12 +10,14 @@ import {
   PACKAGE_VERSION,
   buildCursorDeeplink,
   buildVSCodeDeeplink,
+  envSetting,
   normalizeMcpUrl,
 } from '../src/constants.js';
 import { runDoctor } from '../src/doctor.js';
 
 const BIN_PATH = fileURLToPath(import.meta.url);
 const VALUE_FLAGS = new Set(['url', 'token', 'scopes', 'client', 'config-dir']);
+const NO_ARGUMENT_COMMANDS = new Set(['login', 'logout', 'status', 'doctor', 'deeplinks']);
 const BOOL_FLAGS = new Set(['all', 'dry-run', 'json', 'local', 'local-only', 'help', 'version']);
 
 function parseArgs(argv) {
@@ -151,7 +153,11 @@ async function main() {
   }
 
   const command = args[0] || 'serve';
-  const token = String(flags.token || process.env.LINEARBITS_MCP_TOKEN || '').trim();
+  if (NO_ARGUMENT_COMMANDS.has(command) && args.length > 1) {
+    const hint = URL.canParse(args[1]) ? ` To use another endpoint, pass --url ${args[1]}.` : '';
+    throw new Error(`Command "${command}" does not take the argument "${args[1]}".${hint}`);
+  }
+  const token = envSetting(flags.token) || envSetting(process.env.LINEARBITS_MCP_TOKEN);
   if (flags['config-dir'] !== undefined && !String(flags['config-dir']).trim()) {
     throw new Error('Option --config-dir requires a non-empty path');
   }
@@ -203,6 +209,11 @@ async function main() {
         );
       } else {
         process.stdout.write(`Cleared stored LinearBits credentials for ${mcpUrl}\n`);
+      }
+      if (token) {
+        process.stdout.write(
+          'LINEARBITS_MCP_TOKEN or --token is still set, so commands keep using that token until you unset it.\n',
+        );
       }
       return;
     }

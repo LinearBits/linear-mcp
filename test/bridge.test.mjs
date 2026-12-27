@@ -8,6 +8,7 @@ import { describe, it } from 'node:test';
 import { writeTokenStore } from '../src/auth.js';
 import { StdioHttpBridge, parseSseEvents } from '../src/bridge.js';
 import { runDoctor } from '../src/doctor.js';
+import { timeoutFromEnv } from '../src/httpTimeout.js';
 
 describe('StdioHttpBridge and doctor', () => {
   it('parses SSE data frames into discrete JSON-RPC payloads across LF, CRLF, and mixed delimiters', () => {
@@ -578,6 +579,97 @@ describe('every stdio request gets exactly one reply', () => {
     );
     assert.equal(lines.length, 2);
     assert.equal(JSON.parse(lines[1]).id, 2);
+  });
+});
+
+describe('server errors reach the user', () => {
+  const ask = async (makeResponse, options) => {
+    const { bridge, lines } = bridgeReturning(makeResponse, options);
+    await bridge.sendRequest(REQUEST);
+    return JSON.parse(lines[0]);
+  };
+
+  it('keeps the code and data of a JSON-RPC error sent with a failed status', async () => {
+    const error = { code: -32602, message: 'Unknown tool', data: { tool: 'x' } };
+    for (const id of [7, null]) {
+      const reply = await ask(() => Response.json({ jsonrpc: '2.0', id, error }, { status: 400 }));
+      assert.deepEqual(reply, { jsonrpc: '2.0', id: 7, error });
+    }
+  });
+
+  it('says what to do about a refused token, a rate limit and a proxy page', async () => {
+    const refused = await ask(() =>
+      Response.json({ error: 'the token is expired or revoked' }, { status: 401 }),
+    );
+    assert.match(refused.error.message, /^the token is expired or revoked\. Check the token in/);
+    const limited = await ask(() =>
+      Response.json(
+        { error: 'too many requests' },
+        { status: 429, headers: { 'Retry-After': '12' } },
+      ),
+    );
+    assert.equal(limited.error.message, 'too many requests. Try again in 12 seconds.');
+    const page = await ask(() => new Response('<html>Bad gateway</html>', { status: 502 }));
+    assert.equal(page.error.message, 'LinearBits MCP HTTP 502');
+  });
+
+  it('logs a refused notification', async () => {
+    const logs = [];
+    const { bridge, lines } = bridgeReturning(() => new Response('no', { status: 400 }), {
+      logger: (msg) => logs.push(msg),
+    });
+    await bridge.sendRequest('{"jsonrpc":"2.0","method":"notifications/initialized"}');
+    assert.deepEqual(lines, []);
+    assert.match(logs[0], /refused a notification: LinearBits MCP HTTP 400: no/);
+  });
+
+  it('explains a network failure when no timeout is set', async () => {
+    const reply = await ask(
+      () => {
+        throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED', message: 'x' } });
+      },
+      { timeoutMs: 0 },
+    );
+    assert.equal(
+      reply.error.message,
+      'Could not reach linearbits.com: connection refused (ECONNREFUSED)',
+    );
+  });
+});
+
+describe('settings from the environment', () => {
+  it('ignores unusable timeouts and caps ones Node cannot hold', () => {
+    const of = (value) => timeoutFromEnv({ LINEARBITS_MCP_TIMEOUT_MS: value }, 30_000);
+    for (const value of [undefined, '', 'soon', '0', '-5']) assert.equal(of(value), 30_000);
+    assert.equal(of('5000'), 5000);
+    assert.equal(of('9999999999'), 2_147_483_647);
+  });
+
+  it('treats an unfilled desktop setting as not set', () => {
+    const bridge = new StdioHttpBridge({
+      mcpUrl: '${user_config.mcp_url}',
+      env: { LINEARBITS_MCP_TOKEN: '${user_config.personal_access_token}' },
+      configDir: '/nowhere',
+    });
+    assert.equal(bridge.staticToken, '');
+    assert.equal(bridge.mcpUrl, 'https://linearbits.com/api/mcp');
+  });
+
+  it('warns before a token crosses the network unencrypted', async () => {
+    for (const [mcpUrl, warned] of [
+      ['http://lb.example/api/mcp', true],
+      ['http://localhost:8080/api/mcp', false],
+    ]) {
+      const logs = [];
+      const { bridge } = bridgeReturning(() => null, { mcpUrl, logger: (msg) => logs.push(msg) });
+      const input = new PassThrough();
+      input.end();
+      await bridge.start(input);
+      assert.equal(
+        logs.some((msg) => msg.includes('not encrypted')),
+        warned,
+      );
+    }
   });
 });
 

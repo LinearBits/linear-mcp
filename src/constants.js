@@ -15,14 +15,34 @@ export const SUPPORTED_PROTOCOL_VERSIONS = [
   '2024-11-05',
 ];
 
+/**
+ * A setting from the environment. Desktop hosts can pass an optional setting the user left
+ * blank as its literal `${user_config.…}` placeholder, which must count as not set.
+ */
+export function envSetting(value) {
+  const text = String(value ?? '').trim();
+  return /^\$\{[^}]*\}$/.test(text) ? '' : text;
+}
+
+export function isLoopbackHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
+}
+
 export function normalizeMcpUrl(raw) {
-  const value = String(raw || process.env.LINEARBITS_MCP_URL || DEFAULT_MCP_URL).trim();
+  const value = envSetting(raw) || envSetting(process.env.LINEARBITS_MCP_URL) || DEFAULT_MCP_URL;
   if (!URL.canParse(value)) {
     throw new Error(`Invalid MCP URL "${value}". Use a full address such as ${DEFAULT_MCP_URL}`);
   }
   const parsed = new URL(value);
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new Error(`Unsupported MCP URL scheme: ${parsed.protocol}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('The MCP URL must not contain a user name or password. Use --token instead.');
+  }
+  if (parsed.hash) {
+    throw new Error(`The MCP URL must not contain "#": ${value}`);
   }
   return value.replace(/\/+$/, '');
 }

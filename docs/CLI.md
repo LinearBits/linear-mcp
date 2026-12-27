@@ -4,7 +4,7 @@
 
 Run it as `npx -y @linearbits/mcp <command>`, or as `node bin/linearbits-mcp.js <command>` from a clone. The examples below use the short name `linearbits-mcp`.
 
-The exit code is 0 on success. It is 1 when an option or command is wrong, a sign-in fails, a `doctor` check fails, or `install` or `uninstall` has to skip a file.
+The exit code is 0 on success. It is 1 when an option, argument or command is wrong, a sign-in fails, a `doctor` check fails, or `install` or `uninstall` has to skip a file.
 
 ## Options for every command
 
@@ -43,7 +43,7 @@ Adds a `linearbits` entry to client configuration files. Without names, it confi
 linearbits-mcp install cursor vscode --dry-run
 ```
 
-The command keeps other settings, but it rewrites JSON files with two-space indentation. It replaces a file only after the new content is fully written. A file it cannot parse is skipped with a message, the other clients are still configured, and the exit code is 1.
+The command keeps other settings, but it rewrites JSON files with two-space indentation. If a `linearbits` entry already exists, your own choices in it, such as always-allowed tools, are kept in JSON files. It replaces a file only after the new content is fully written. A file it cannot parse is skipped with a message, the other clients are still configured, and the exit code is 1.
 
 `LINEARBITS_MCP_TOKEN` has the same effect as `--token` here. Unset it if you do not want the token copied into configuration files. For Codex, the entry names the variable instead of storing its value, so export the variable before you start Codex.
 
@@ -73,6 +73,8 @@ A write scope also brings its read scope. The approval page does not tick write 
 ### `logout`
 
 Attempts to revoke the stored OAuth grant on the server (RFC 7009) and deletes the local record for that endpoint. If the server is unreachable, the local copy is still deleted and a message reminds you to revoke under [Profile → Integrations](https://linearbits.com/profile#integrations).
+
+A token from `LINEARBITS_MCP_TOKEN` is not affected; the command reminds you when one is set.
 
 Options: `--local-only` (skip server revocation), `--config-dir <path>`.
 
@@ -127,6 +129,8 @@ These use the same path under your home folder on every system:
 | `codex`       | `~/.codex/config.toml`                  | `[mcp_servers.linearbits]` |
 | `gemini-cli`  | `~/.gemini/settings.json`               | `mcpServers`               |
 | `antigravity` | `~/.gemini/antigravity/mcp_config.json` | `mcpServers`               |
+
+`CLAUDE_CONFIG_DIR` replaces the home folder for `claude-code`, and `CODEX_HOME` replaces `~/.codex`, when they are set.
 
 Claude Desktop uses the key `mcpServers`, VS Code uses `servers`, and Zed uses `context_servers`.
 

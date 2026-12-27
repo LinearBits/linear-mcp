@@ -1,5 +1,5 @@
 import { PACKAGE_VERSION } from './constants.js';
-import { explainNetworkError, raceWithSignal } from './httpTimeout.js';
+import { describeErrorBody, explainNetworkError, raceWithSignal } from './httpTimeout.js';
 
 function encodeMcpNameHeader(name) {
   return /^[\x20-\x7e]+$/.test(name)
@@ -74,16 +74,19 @@ export function parseSseEvents(rawText) {
   return events;
 }
 
-export function formatHttpErrorMessage(status, errText) {
-  let message = `LinearBits MCP HTTP ${status}`;
-  try {
-    const errJson = JSON.parse(errText);
-    if (errJson?.error?.message) message = errJson.error.message;
-    else if (errJson?.error && typeof errJson.error === 'string') message = errJson.error;
-  } catch {
-    if (errText.trim()) message = `${message}: ${errText.trim().slice(0, 200)}`;
-  }
-  return message;
+function retryAfterHint(retryAfter) {
+  const seconds = Number(retryAfter);
+  if (!retryAfter || !Number.isFinite(seconds) || seconds <= 0) return '';
+  return ` Try again in ${Math.ceil(seconds)} second${Math.ceil(seconds) === 1 ? '' : 's'}.`;
+}
+
+export function formatHttpErrorMessage(status, errText, { retryAfter = '', hint = '' } = {}) {
+  const reason = describeErrorBody(errText);
+  const isJson = /^\s*\{/.test(errText);
+  const message =
+    reason && isJson ? reason : `LinearBits MCP HTTP ${status}${reason ? `: ${reason}` : ''}`;
+  const advice = `${retryAfterHint(retryAfter)}${hint ? ` ${hint}` : ''}`;
+  return advice ? `${message.replace(/\.$/, '')}.${advice}` : message;
 }
 
 export async function dispatchMcpRequest({
@@ -95,11 +98,16 @@ export async function dispatchMcpRequest({
 }) {
   const ms = Number(timeoutMs);
   if (!(ms > 0)) {
-    const res = await fetchImpl(mcpUrl, {
-      method: 'POST',
-      headers,
-      body,
-    });
+    let res;
+    try {
+      res = await fetchImpl(mcpUrl, {
+        method: 'POST',
+        headers,
+        body,
+      });
+    } catch (err) {
+      throw explainNetworkError(err, mcpUrl);
+    }
     return {
       res,
       touchTimeout: () => {},
