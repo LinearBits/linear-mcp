@@ -119,6 +119,14 @@ function validateOAuthEndpointUrl(rawUrl, mcpUrl, label) {
   throw new Error(`Invalid OAuth ${label}: insecure scheme ${parsed.protocol}`);
 }
 
+// The server forgets a client once its last refresh token has expired (30 days).
+// Its sign-in page then never calls back, so an old client id must not be reused.
+const CLIENT_REUSE_MS = 25 * 24 * 60 * 60 * 1000;
+
+function isClientStillRegistered(record) {
+  return Date.now() - Date.parse(record.updatedAt) < CLIENT_REUSE_MS;
+}
+
 function computeExpiresAt(rawExpiresIn) {
   const parsed = Number(rawExpiresIn);
   const expiresIn = Number.isFinite(parsed) && parsed > 0 ? parsed : 3600;
@@ -261,6 +269,11 @@ export async function refreshAccessToken({
     );
   }
   if (!res.ok) {
+    const failure = await readJsonOrNull(res);
+    const latest = getStoredAuth(endpoint, configDir);
+    if (failure?.error === 'invalid_client' && latest?.refreshToken === record.refreshToken) {
+      saveStoredAuth(endpoint, { ...latest, clientId: '' }, configDir);
+    }
     return null;
   }
   const data = await readJsonOrNull(res);
@@ -308,7 +321,9 @@ export async function loginWithOAuth({
   try {
     const existing = getStoredAuth(endpoint, configDir);
     let clientId =
-      existing?.tokenEndpoint === authServer.token_endpoint ? existing?.clientId : undefined;
+      existing?.tokenEndpoint === authServer.token_endpoint && isClientStillRegistered(existing)
+        ? existing.clientId
+        : undefined;
     if (!clientId) {
       const regRes = await fetchWithTimeout(
         fetchImpl,
