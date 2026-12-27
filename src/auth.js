@@ -1,7 +1,14 @@
 import crypto from 'node:crypto';
-import { DEFAULT_OAUTH_SCOPES, PACKAGE_VERSION, normalizeMcpUrl } from './constants.js';
+import {
+  DEFAULT_OAUTH_SCOPES,
+  PACKAGE_VERSION,
+  envSetting,
+  isLoopbackHost,
+  normalizeMcpUrl,
+} from './constants.js';
 import {
   DEFAULT_FETCH_TIMEOUT_MS,
+  describeErrorBody,
   fetchWithTimeout,
   raceWithSignal,
   readJsonOrNull,
@@ -68,6 +75,7 @@ export async function revokeStoredAuth(
         revocationUrl,
         {
           method: 'POST',
+          redirect: 'error',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: body.toString(),
         },
@@ -84,11 +92,6 @@ export async function revokeStoredAuth(
   }
   clearStoredAuth(endpoint, configDir);
   return { cleared: true, revoked, revokeError };
-}
-
-function isLoopbackHost(hostname) {
-  const host = String(hostname || '').toLowerCase();
-  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
 }
 
 function validateOAuthEndpointUrl(rawUrl, mcpUrl, label) {
@@ -125,6 +128,11 @@ const CLIENT_REUSE_MS = 25 * 24 * 60 * 60 * 1000;
 
 function isClientStillRegistered(record) {
   return Date.now() - Date.parse(record.updatedAt) < CLIENT_REUSE_MS;
+}
+
+function httpReason(status, text) {
+  const reason = describeErrorBody(text);
+  return `(HTTP ${status})${reason ? `: ${reason}` : ''}`;
 }
 
 function computeExpiresAt(rawExpiresIn) {
@@ -258,6 +266,7 @@ export async function refreshAccessToken({
     tokenEndpoint,
     {
       method: 'POST',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
       body: body.toString(),
     },
@@ -341,7 +350,7 @@ export async function loginWithOAuth({
       );
       if (!regRes.ok) {
         const text = await regRes.text().catch(() => '');
-        throw new Error(`Dynamic client registration failed (${regRes.status}): ${text}`);
+        throw new Error(`Dynamic client registration failed ${httpReason(regRes.status, text)}`);
       }
       const regData = await readJsonOrNull(regRes);
       if (typeof regData?.client_id !== 'string' || !regData.client_id.trim()) {
@@ -382,6 +391,7 @@ export async function loginWithOAuth({
       authServer.token_endpoint,
       {
         method: 'POST',
+        redirect: 'error',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
           Accept: 'application/json',
@@ -392,7 +402,7 @@ export async function loginWithOAuth({
     );
     if (!tokRes.ok) {
       const text = await tokRes.text().catch(() => '');
-      throw new Error(`OAuth token exchange failed (${tokRes.status}): ${text}`);
+      throw new Error(`OAuth token exchange failed ${httpReason(tokRes.status, text)}`);
     }
     const tok = await readJsonOrNull(tokRes);
     if (typeof tok?.access_token !== 'string' || !tok.access_token.trim()) {
@@ -429,7 +439,7 @@ export async function resolveAccessToken({
   timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
   expirySkewMs = 0,
 } = {}) {
-  const staticToken = String(token || env.LINEARBITS_MCP_TOKEN || '').trim();
+  const staticToken = envSetting(token) || envSetting(env.LINEARBITS_MCP_TOKEN);
   if (staticToken) {
     return { token: staticToken, kind: 'static' };
   }

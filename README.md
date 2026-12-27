@@ -266,7 +266,7 @@ Every command accepts `--url <endpoint>`. `--version` and `--help` work on their
 | `LINEARBITS_MCP_URL`        | `https://linearbits.com/api/mcp`             | Endpoint to use, for example on a self-hosted platform. `--url` wins                                            |
 | `LINEARBITS_MCP_TOKEN`      | none                                         | Personal Access Token. Skips the browser sign-in. `--token` wins                                                |
 | `LINEARBITS_MCP_CONFIG_DIR` | see [below](#where-files-are-stored)         | Folder for stored sign-ins. `--config-dir` wins                                                                 |
-| `LINEARBITS_MCP_TIMEOUT_MS` | `30000` for the bridge, `15000` for `doctor` | How long to wait for the server, in milliseconds. The released 1.0.0 `.mcpb` file has no limit and ignores this |
+| `LINEARBITS_MCP_TIMEOUT_MS` | `30000` for the bridge, `15000` for `doctor` | How long to wait for the server, in milliseconds. A value that is not a positive number is ignored. The released 1.0.0 `.mcpb` file has no limit and ignores this |
 
 ## Where files are stored
 
@@ -323,6 +323,8 @@ Start with `npx -y @linearbits/mcp doctor`. It prints `✓` for a passed check, 
 | A tool is missing                                   | You did not approve its scope, or your account cannot use the product     | [Reconnect and approve the scope](#permissions--tool-catalog)                              |
 | `Skipped Zed -> ...: Could not parse existing JSON` | The settings file contains comments or trailing commas                    | Add the [entry](#install-by-client) by hand. The file was not changed                      |
 | `LinearBits MCP request timed out`, `No answer from ...` | The server took longer than the limit                                | Raise `LINEARBITS_MCP_TIMEOUT_MS`                                                          |
+| `its security certificate could not be verified`    | A company proxy signs traffic with its own certificate                    | Set `NODE_EXTRA_CA_CERTS` to that certificate's file for the program that starts the bridge |
+| `The file defines its MCP servers inline`           | `config.toml` lists its servers with `=` instead of a `[mcp_servers.name]` table | Edit the `linearbits` entry by hand. The file was not changed                         |
 | `Could not reach ...`                               | The computer is offline, or the address is wrong or blocked               | Check your connection, `--url` and `LINEARBITS_MCP_URL`                                    |
 
 [`doctor` checks in detail](docs/CLI.md#doctor-checks) · [Support](SUPPORT.md)

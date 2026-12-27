@@ -126,9 +126,78 @@ describe('Codex TOML section', () => {
     const before = '[mcp_servers."linearbits"]\nurl = "https://old.example/mcp"\n';
     assert.equal(upsertTomlServerSection(before, section), `${section}\n`);
   });
+
+  it('leaves multi-line strings alone, even when they look like a table', () => {
+    const note = [
+      'developer_instructions = """',
+      'First.',
+      '',
+      '',
+      '[mcp_servers.linearbits]',
+      'Last "quoted" # line."""',
+      '',
+    ].join('\n');
+    assert.equal(upsertTomlServerSection(note, section), `${note}\n${section}\n`);
+    assert.deepEqual(removeTomlServerSection(note), { text: note, found: false });
+    const both = `${note}\n${section}\n\n[profiles.x]\nmodel = "a"\n`;
+    assert.equal(removeTomlServerSection(both).text, `${note}\n[profiles.x]\nmodel = "a"\n`);
+  });
+
+  it('keeps Windows line endings', () => {
+    const before = 'model = "a"\r\n\r\n[mcp_servers.linearbits]\r\nurl = "https://old.example"\r\n';
+    const after = upsertTomlServerSection(before, section);
+    assert.equal(after, `model = "a"\n\n${section}\n`.replaceAll('\n', '\r\n'));
+  });
+
+  it('refuses a file that defines the server inline instead of writing a duplicate', () => {
+    for (const before of [
+      'mcp_servers = { linearbits = { url = "https://old.example" } }\n',
+      'mcp_servers.linearbits.url = "https://old.example"\n',
+      '[mcp_servers]\nlinearbits = { url = "https://old.example" }\n',
+    ]) {
+      assert.throws(() => upsertTomlServerSection(before, section), /inline.*not changed/);
+      assert.throws(() => removeTomlServerSection(before), /inline/);
+    }
+    assert.doesNotThrow(() =>
+      upsertTomlServerSection(
+        '[other]\nlinearbits = "x"\n[mcp_servers]\nown = { url = "y" }\n',
+        section,
+      ),
+    );
+  });
 });
 
 describe('client config writes', () => {
+  it('keeps the choices a user made in an existing entry when it is configured again', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-choices-'));
+    try {
+      const options = { platform: 'darwin', home, env: {}, targets: ['roo-code'] };
+      const [{ path: file }] = installClients({ ...options, token: 'old-token' });
+      const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+      doc.mcpServers.linearbits.alwaysAllow = ['get_problem'];
+      fs.writeFileSync(file, JSON.stringify(doc));
+      installClients(options);
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers.linearbits, {
+        type: 'streamable-http',
+        url: 'https://linearbits.com/api/mcp',
+        alwaysAllow: ['get_problem'],
+      });
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('follows CODEX_HOME and CLAUDE_CONFIG_DIR', () => {
+    const defs = getClientDefinitions({
+      platform: 'linux',
+      home: '/home/me',
+      env: { CODEX_HOME: '/data/codex', CLAUDE_CONFIG_DIR: '/data/claude' },
+    });
+    const pathOf = (id) => defs.find((d) => d.id === id).configPath;
+    assert.equal(pathOf('codex'), path.join('/data/codex', 'config.toml'));
+    assert.equal(pathOf('claude-code'), path.join('/data/claude', '.claude.json'));
+  });
+
   it('configures the remaining clients when one config cannot be parsed', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-partial-'));
     try {

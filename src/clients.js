@@ -42,6 +42,9 @@ export function getClientDefinitions({
   const claudeDesktopPath = path.join(appConfigBase, 'Claude', 'claude_desktop_config.json');
   const vscodePath = path.join(appConfigBase, 'Code', 'User', 'mcp.json');
   const zedPath = zedConfigPath(platform, home, env);
+  // Both tools let the user move their whole configuration folder.
+  const claudeCodeDir = env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+  const codexDir = env.CODEX_HOME || path.join(home, '.codex');
   const clinePath = path.join(
     appConfigBase,
     'Code',
@@ -76,8 +79,8 @@ export function getClientDefinitions({
       id: 'claude-code',
       label: 'Claude Code',
       format: 'json',
-      configPath: path.join(home, '.claude.json'),
-      detectDir: path.join(home, '.claude'),
+      configPath: path.join(env.CLAUDE_CONFIG_DIR || home, '.claude.json'),
+      detectDir: claudeCodeDir,
       rootKey: 'mcpServers',
       buildEntry: ({ mcpUrl, token }) => ({
         type: 'http',
@@ -126,8 +129,8 @@ export function getClientDefinitions({
       id: 'codex',
       label: 'OpenAI Codex CLI',
       format: 'toml',
-      configPath: path.join(home, '.codex', 'config.toml'),
-      detectDir: path.join(home, '.codex'),
+      configPath: path.join(codexDir, 'config.toml'),
+      detectDir: codexDir,
       buildTomlSection: ({ mcpUrl, token }) => {
         const lines = [
           '[mcp_servers.linearbits]',
@@ -202,6 +205,23 @@ export function getClientDefinitions({
   ];
 }
 
+const CONNECTION_KEYS = new Set([
+  'type',
+  'url',
+  'serverUrl',
+  'httpUrl',
+  'headers',
+  'command',
+  'args',
+  'env',
+]);
+
+/** Clients keep the user's own choices, such as always-allowed tools, beside the connection. */
+function clientChoices(entry) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return {};
+  return Object.fromEntries(Object.entries(entry).filter(([key]) => !CONNECTION_KEYS.has(key)));
+}
+
 function cleanEmptyEnv(entry) {
   if (entry?.env && Object.keys(entry.env).length === 0) {
     const { env: _drop, ...rest } = entry;
@@ -223,51 +243,98 @@ function commentsAboveNextTable(skippedLines) {
   return start > 0 && skippedLines[start - 1].trim() === '' ? skippedLines.slice(start) : [];
 }
 
+/** The multi-line string delimiter still open after `line`, or '' when none is. */
+function openTomlString(line, open) {
+  let rest = line;
+  if (open) {
+    const close = open === '"""' ? /^(?:\\.|[^\\])*?"""/.exec(rest) : /^.*?'''/.exec(rest);
+    if (!close) return open;
+    rest = rest.slice(close[0].length);
+  }
+  for (const { 0: token, index } of rest.matchAll(/"""|'''|"(?:\\.|[^"\\])*"|'[^']*'|#/g)) {
+    if (token === '#') return '';
+    if (token === '"""' || token === "'''") {
+      return openTomlString(rest.slice(index + 3), token);
+    }
+  }
+  return '';
+}
+
+const TOML_NAME = String.raw`(?:linearbits|"linearbits"|'linearbits')`;
+const INLINE_IN_ROOT = new RegExp(`^mcp_servers\\s*(?:=|\\.\\s*${TOML_NAME}\\s*[.=])`);
+const INLINE_IN_TABLE = new RegExp(`^${TOML_NAME}\\s*[.=]`);
+
+/** Adding a table for a server the file already defines inline would make the TOML invalid. */
+function assertNoInlineServer(trimmed, table) {
+  const inline =
+    (table === '' && INLINE_IN_ROOT.test(trimmed)) ||
+    (/^\[\s*mcp_servers\s*\]/.test(table) && INLINE_IN_TABLE.test(trimmed));
+  if (!inline) return;
+  throw new Error(
+    'The file defines its MCP servers inline, which this tool cannot edit. The file was not changed. ' +
+      `Edit the linearbits entry by hand: ${README_CLIENTS_URL}`,
+  );
+}
+
+function dropTrailingBlankLines(lines) {
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+}
+
 function rewriteTomlServerSection(existingText, replacement = null) {
-  const lines = String(existingText || '').split(/\r?\n/);
+  const source = String(existingText || '');
+  const eol = source.includes('\r\n') ? '\r\n' : '\n';
+  const lines = source.split(/\r?\n/);
   const out = [];
+  let table = '';
+  let openString = '';
   let skipping = false;
   let found = false;
   let skipped = [];
 
   for (const line of lines) {
+    const inString = openString !== '';
+    openString = openTomlString(line, openString);
+    if (inString) {
+      (skipping ? skipped : out).push(line);
+      continue;
+    }
     const trimmed = line.trim();
     if (isLinearbitsTomlHeader(trimmed)) {
       if (!found && replacement !== null) {
-        out.push(replacement);
+        out.push(...replacement.split('\n'));
       }
       found = true;
       skipping = true;
       skipped = [];
+      table = trimmed;
       continue;
     }
-    if (skipping && trimmed.startsWith('[')) {
-      if (replacement !== null && out.length > 0 && out[out.length - 1].trim() !== '') {
-        out.push('');
+    if (trimmed.startsWith('[') && (skipping || /^\[.*\]\s*(?:#.*)?$/.test(trimmed))) {
+      table = trimmed;
+      if (skipping) {
+        dropTrailingBlankLines(out);
+        if (out.length > 0) out.push('');
+        out.push(...commentsAboveNextTable(skipped));
+        skipping = false;
       }
-      out.push(...commentsAboveNextTable(skipped));
-      skipping = false;
     }
     if (skipping) {
       skipped.push(line);
     } else {
+      assertNoInlineServer(trimmed, table);
       out.push(line);
     }
   }
 
   if (replacement !== null && !found) {
-    if (out.length > 0 && out[out.length - 1].trim() !== '') {
-      out.push('');
-    }
-    out.push(replacement);
+    dropTrailingBlankLines(out);
+    if (out.length > 0) out.push('');
+    out.push(...replacement.split('\n'));
   }
 
-  const collapsed = out
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/^\n+/, '')
-    .replace(/\n*$/, '');
-  return { text: collapsed ? `${collapsed}\n` : '', found };
+  dropTrailingBlankLines(out);
+  while (out.length > 0 && out[0].trim() === '') out.shift();
+  return { text: out.length > 0 ? `${out.join(eol)}${eol}` : '', found };
 }
 
 export function upsertTomlServerSection(existingText, sectionText) {
@@ -321,13 +388,17 @@ export function installForClient(
   if (!doc[rootKey] || typeof doc[rootKey] !== 'object' || Array.isArray(doc[rootKey])) {
     doc[rootKey] = {};
   }
-  doc[rootKey].linearbits = cleanEmptyEnv(
-    client.buildEntry({
-      mcpUrl: normalizedUrl,
-      token: trimmedToken,
-      localBridge,
-    }),
-  );
+  const current = Object.hasOwn(doc[rootKey], 'linearbits') ? doc[rootKey].linearbits : null;
+  doc[rootKey].linearbits = {
+    ...cleanEmptyEnv(
+      client.buildEntry({
+        mcpUrl: normalizedUrl,
+        token: trimmedToken,
+        localBridge,
+      }),
+    ),
+    ...clientChoices(current),
+  };
 
   if (!dryRun) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
