@@ -2,7 +2,7 @@
 
 This repository connects AI assistants to the LinearBits MCP server. It contains no server code. The server runs in the LinearBits platform at `https://linearbits.com/api/mcp`.
 
-This guide describes the code on `main`. The released 1.0.0 `.mcpb` file is older. For example, its bridge has no timeout.
+This guide describes the code on `main`.
 
 ## The parts
 

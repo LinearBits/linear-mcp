@@ -11,8 +11,8 @@ You have access to the official LinearBits MCP server (`https://linearbits.com/a
 - **`workspace:write`**: `create_canvas`, `append_canvas_note`
 - **`erp:read`**: `list_erp_workspaces`, `search_erp`, `list_erp_entities`, `describe_erp_entity`, `list_erp_records`, `get_erp_record`
 - **`erp:write`**: `create_erp_record`, `update_erp_record` (enforces ERP company-role RBAC, validation, lifecycle rules, and audit logs; no hard deletes)
-- **`jobs:read`**: `search_jobs` (deprecated), `get_job`, `list_matches`, `list_applications`, `get_application`, `get_pipeline_summary`, `get_preferences`, `get_credits`, `get_setup_status`, `list_unread_mail`, `list_resumes`, `get_resume`, `list_cover_letters`, `list_answers`, `list_contacts`, `get_contact`, `list_application_timeline`, `list_application_reminders`
-- **`jobs:write`**: `save_job`, `decide_match`, `set_autopilot` (deprecated; `running=false` only), `update_application_note`, `create_application`, `update_application`, `log_follow_up`, `create_contact`, `update_contact`, `log_contact_touch`, `create_application_timeline_event`, `create_application_reminder`
+- **`jobs:read`**: `get_job`, `list_matches`, `list_applications`, `get_application`, `get_pipeline_summary`, `get_preferences`, `get_credits`, `get_setup_status`, `list_unread_mail`, `list_resumes`, `get_resume`, `list_cover_letters`, `list_answers`, `list_contacts`, `get_contact`, `list_application_timeline`, `list_application_reminders`
+- **`jobs:write`**: `save_job`, `decide_match`, `update_application_note`, `create_application`, `update_application`, `log_follow_up`, `create_contact`, `update_contact`, `log_contact_touch`, `create_application_timeline_event`, `create_application_reminder`
 
 ## Safety & Pedagogical Guardrails
 
