@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { writeFileAtomic } from './atomicFile.js';
-import { DEFAULT_MCP_URL, normalizeMcpUrl } from './constants.js';
+import { DEFAULT_MCP_URL, REPO_URL, normalizeMcpUrl } from './constants.js';
+
+const README_CLIENTS_URL = `${REPO_URL}#install-by-client`;
 
 function platformConfigBase(platform, home, env) {
   if (platform === 'darwin') {
@@ -56,7 +58,7 @@ export function getClientDefinitions({
     'globalStorage',
     'rooveterinaryinc.roo-cline',
     'settings',
-    'cline_mcp_settings.json',
+    'mcp_settings.json',
   );
 
   return [
@@ -169,10 +171,7 @@ export function getClientDefinitions({
       detectDir: path.dirname(zedPath),
       rootKey: 'context_servers',
       usesBridge: true,
-      buildEntry: (opts) => {
-        const { command, args, env } = bridgeCommandEntry(opts);
-        return { command: { path: command, args, env } };
-      },
+      buildEntry: bridgeCommandEntry,
     },
     {
       id: 'cline',
@@ -195,7 +194,7 @@ export function getClientDefinitions({
       detectDir: path.dirname(rooCodePath),
       rootKey: 'mcpServers',
       buildEntry: ({ mcpUrl, token }) => ({
-        type: 'streamableHttp',
+        type: 'streamable-http',
         url: mcpUrl,
         ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
       }),
@@ -208,15 +207,20 @@ function cleanEmptyEnv(entry) {
     const { env: _drop, ...rest } = entry;
     return rest;
   }
-  if (entry?.command?.env && Object.keys(entry.command.env).length === 0) {
-    const { env: _drop, ...cmdRest } = entry.command;
-    return { ...entry, command: cmdRest };
-  }
   return entry;
 }
 
 function isLinearbitsTomlHeader(trimmed) {
-  return /^\[mcp_servers\.linearbits(?:\.[^\]]+)?\]\s*(?:#.*)?$/.test(trimmed);
+  return /^\[\s*mcp_servers\s*\.\s*(?:linearbits|"linearbits"|'linearbits')\s*(?:\.[^\]]+)?\]\s*(?:#.*)?$/.test(
+    trimmed,
+  );
+}
+
+/** Comments set apart by a blank line introduce the next table, so they are not ours to drop. */
+function commentsAboveNextTable(skippedLines) {
+  let start = skippedLines.length;
+  while (start > 0 && skippedLines[start - 1].trim().startsWith('#')) start -= 1;
+  return start > 0 && skippedLines[start - 1].trim() === '' ? skippedLines.slice(start) : [];
 }
 
 function rewriteTomlServerSection(existingText, replacement = null) {
@@ -224,6 +228,7 @@ function rewriteTomlServerSection(existingText, replacement = null) {
   const out = [];
   let skipping = false;
   let found = false;
+  let skipped = [];
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -233,15 +238,19 @@ function rewriteTomlServerSection(existingText, replacement = null) {
       }
       found = true;
       skipping = true;
+      skipped = [];
       continue;
     }
     if (skipping && trimmed.startsWith('[')) {
       if (replacement !== null && out.length > 0 && out[out.length - 1].trim() !== '') {
         out.push('');
       }
+      out.push(...commentsAboveNextTable(skipped));
       skipping = false;
     }
-    if (!skipping) {
+    if (skipping) {
+      skipped.push(line);
+    } else {
       out.push(line);
     }
   }
@@ -276,7 +285,11 @@ function readJsonObject(filePath) {
   try {
     doc = JSON.parse(raw);
   } catch (err) {
-    throw new Error(`Could not parse existing JSON at ${filePath}: ${err.message}`);
+    throw new Error(
+      `Could not parse existing JSON at ${filePath}: ${err.message}. ` +
+        'Comments and trailing commas are not supported. The file was not changed. ' +
+        `Edit the linearbits entry by hand: ${README_CLIENTS_URL}`,
+    );
   }
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
     throw new Error(`Expected JSON object in ${filePath}`);

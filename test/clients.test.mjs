@@ -71,6 +71,19 @@ describe('Universal LLM client config installer', () => {
       );
       assert.equal(vscodeCfg.servers.linearbits.type, 'http');
 
+      // Roo Code reads mcp_settings.json and refuses any other spelling of the type
+      const rooCfg = JSON.parse(
+        fs.readFileSync(
+          path.join(
+            fakeHome,
+            'Library/Application Support/Code/User/globalStorage',
+            'rooveterinaryinc.roo-cline/settings/mcp_settings.json',
+          ),
+          'utf8',
+        ),
+      );
+      assert.equal(rooCfg.mcpServers.linearbits.type, 'streamable-http');
+
       // Codex TOML preserved existing sections and is idempotent on re-run
       const codexPath = path.join(fakeHome, '.codex', 'config.toml');
       const codexFirst = fs.readFileSync(codexPath, 'utf8');
@@ -89,6 +102,32 @@ describe('Universal LLM client config installer', () => {
   });
 });
 
+describe('Codex TOML section', () => {
+  const section = '[mcp_servers.linearbits]\nurl = "https://linearbits.com/api/mcp"';
+
+  it('keeps the comments that introduce the next table', () => {
+    const before = [
+      '[mcp_servers.linearbits]',
+      'url = "https://old.example/mcp"',
+      '# bearer_token_env_var = "LINEARBITS_MCP_TOKEN"',
+      '',
+      '# My own server, do not touch',
+      '[mcp_servers.own]',
+      'url = "https://own.example/mcp"',
+      '',
+    ].join('\n');
+    const own =
+      '# My own server, do not touch\n[mcp_servers.own]\nurl = "https://own.example/mcp"\n';
+    assert.equal(upsertTomlServerSection(before, section), `${section}\n\n${own}`);
+    assert.equal(removeTomlServerSection(before).text, own);
+  });
+
+  it('replaces a quoted table name instead of adding a second table', () => {
+    const before = '[mcp_servers."linearbits"]\nurl = "https://old.example/mcp"\n';
+    assert.equal(upsertTomlServerSection(before, section), `${section}\n`);
+  });
+});
+
 describe('client config writes', () => {
   it('configures the remaining clients when one config cannot be parsed', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-partial-'));
@@ -102,6 +141,7 @@ describe('client config writes', () => {
         results.filter((r) => r.error).map((r) => r.client),
         [broken.id],
       );
+      assert.match(results.find((r) => r.error).error, /not changed.*by hand: https:/);
       assert.ok(results.filter((r) => r.updated).every((r) => fs.existsSync(r.path)));
       assert.equal(fs.readFileSync(broken.configPath, 'utf8'), '{ // comment\n}');
     } finally {
@@ -180,7 +220,8 @@ describe('client config writes', () => {
       const zedCfg = JSON.parse(
         fs.readFileSync(path.join(fakeHome, '.config', 'zed', 'settings.json'), 'utf8'),
       );
-      assert.equal(zedCfg.context_servers.linearbits.command.path, '/usr/local/bin/node');
+      // Zed reads `command` as the program itself, next to `args`.
+      assert.deepEqual(zedCfg.context_servers.linearbits, localBridge);
 
       // Seed sibling entry in Cursor and subtable in Codex before uninstalling.
       const cursorPath = path.join(fakeHome, '.cursor', 'mcp.json');
