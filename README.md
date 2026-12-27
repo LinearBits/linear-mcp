@@ -29,7 +29,13 @@ This repository holds the connection guides, the plugin and extension manifests,
 | "Which job applications need a follow-up?"                 | `get_pipeline_summary`                         | `jobs:read`       |
 | "Find this customer's invoices in my shop."                | `list_erp_workspaces`, `search_erp`            | `erp:read`        |
 
-The server also offers six ready-made prompts, which some clients show as slash commands: `continue_learning`, `debug_problem`, `build_study_plan`, `plan_job_search`, `prepare_for_role` and `draft_follow_up`. See [all tools by permission](#permissions--tool-catalog).
+The server also offers 23 ready-made prompts, which some clients show as slash commands. You see the ones your permissions and features allow.
+
+- **Learn:** `continue_learning`, `debug_problem`, `build_study_plan`, `weekly_learning_recap`, `recall_quiz`, `explain_concept`, `compare_problems`, `mock_interview`, `lesson_flashcards`
+- **Jobs:** `plan_job_search`, `find_roles`, `tailor_application`, `prepare_for_role`, `prepare_interview_stage`, `draft_follow_up`, `thank_you_note`, `weekly_pipeline_review`, `negotiation_notes`
+- **ERP:** `daily_business_check`, `overdue_invoices`, `low_stock_reorder`, `month_end_checklist`, `customer_call_brief`
+
+Most take a few options, such as a topic, a tone or a number of days, and suggest values for them. `prepare_for_role` needs both `jobs:read` and `learn:read`. See [all tools by permission](#permissions--tool-catalog).
 
 ## One-Click Install
 
