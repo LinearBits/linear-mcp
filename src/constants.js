@@ -17,6 +17,9 @@ export const SUPPORTED_PROTOCOL_VERSIONS = [
 
 export function normalizeMcpUrl(raw) {
   const value = String(raw || process.env.LINEARBITS_MCP_URL || DEFAULT_MCP_URL).trim();
+  if (!URL.canParse(value)) {
+    throw new Error(`Invalid MCP URL "${value}". Use a full address such as ${DEFAULT_MCP_URL}`);
+  }
   const parsed = new URL(value);
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new Error(`Unsupported MCP URL scheme: ${parsed.protocol}`);

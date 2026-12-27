@@ -2,7 +2,9 @@
 
 `linearbits-mcp` connects local programs to the LinearBits MCP server, configures clients and checks the connection. It needs Node.js 20 or later.
 
-Run it from a clone as `node bin/linearbits-mcp.js <command>`. The examples below use the short name `linearbits-mcp`. The [README](../README.md#universal-auto-installer-cli) explains how to get the CLI.
+Run it as `npx -y @linearbits/mcp <command>`, or as `node bin/linearbits-mcp.js <command>` from a clone. The examples below use the short name `linearbits-mcp`.
+
+The exit code is 0 on success. It is 1 when an option or command is wrong, a sign-in fails, a `doctor` check fails, or `install` or `uninstall` has to skip a file.
 
 ## Options for every command
 
@@ -128,9 +130,9 @@ These use the same path under your home folder on every system:
 
 Claude Desktop uses the key `mcpServers`, VS Code uses `servers`, and Zed uses `context_servers`.
 
-Cline and Roo Code keep `cline_mcp_settings.json` in VS Code's `User` folder, next to the `mcp.json` above:
+Cline and Roo Code keep their settings in VS Code's `User` folder, next to the `mcp.json` above:
 
-| Client     | Path inside `Code/User`                                                     |
-| ---------- | --------------------------------------------------------------------------- |
-| `cline`    | `globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json`     |
-| `roo-code` | `globalStorage/rooveterinaryinc.roo-cline/settings/cline_mcp_settings.json` |
+| Client     | Path inside `Code/User`                                                 |
+| ---------- | ----------------------------------------------------------------------- |
+| `cline`    | `globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` |
+| `roo-code` | `globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json`   |

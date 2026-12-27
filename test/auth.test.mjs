@@ -236,6 +236,61 @@ describe('OAuth 2.1 PKCE + DCR client flow', () => {
     }
   });
 
+  it('registers again when the server no longer knows the stored client', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-auth-client-'));
+    const mcpUrl = 'https://linearbits.com/api/mcp';
+    const tokenEndpoint = 'https://linearbits.com/token';
+    const daysAgo = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const stored = { clientId: 'kept', tokenEndpoint, accessToken: 'a', refreshToken: 'r' };
+    const signIn = async () => {
+      const record = await loginWithOAuth({
+        mcpUrl,
+        configDir: tmpDir,
+        logger: () => {},
+        fetchImpl: async (url) => {
+          const u = String(url);
+          if (u.includes('/.well-known/')) {
+            return Response.json({
+              authorization_endpoint: 'https://linearbits.com/connect',
+              token_endpoint: tokenEndpoint,
+              registration_endpoint: 'https://linearbits.com/register',
+            });
+          }
+          if (u.endsWith('/register')) return Response.json({ client_id: 'registered' });
+          return Response.json({ access_token: 'new' });
+        },
+        openUrl: (target) => {
+          const authorize = new URL(target);
+          const cb = new URL(authorize.searchParams.get('redirect_uri'));
+          cb.searchParams.set('state', authorize.searchParams.get('state'));
+          cb.searchParams.set('code', 'ok');
+          void fetch(cb);
+        },
+      });
+      return record.clientId;
+    };
+    try {
+      writeTokenStore({ [mcpUrl]: { ...stored, updatedAt: daysAgo(2) } }, tmpDir);
+      assert.equal(await signIn(), 'kept');
+
+      writeTokenStore({ [mcpUrl]: { ...stored, updatedAt: daysAgo(40) } }, tmpDir);
+      assert.equal(await signIn(), 'registered');
+
+      const recent = { ...stored, updatedAt: daysAgo(2) };
+      writeTokenStore({ [mcpUrl]: recent }, tmpDir);
+      const refreshed = await refreshAccessToken({
+        mcpUrl,
+        record: recent,
+        configDir: tmpDir,
+        fetchImpl: async () => Response.json({ error: 'invalid_client' }, { status: 401 }),
+      });
+      assert.equal(refreshed, null);
+      assert.equal(await signIn(), 'registered');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('passes AbortSignal.timeout to OAuth metadata/token fetches and proactively refreshes within expirySkewMs', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-auth-timeout-'));
     const mcpUrl = 'https://linearbits.com/api/mcp';

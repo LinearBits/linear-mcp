@@ -69,7 +69,7 @@ sequenceDiagram
     participant A as LinearBits OAuth server
     participant U as Your browser
     B->>A: read the discovery metadata
-    B->>A: register as a client, first time only
+    B->>A: register as a client, if none was used in the last 25 days
     B->>B: listen on a random port of 127.0.0.1
     B->>U: open the approval page with a PKCE challenge
     U->>A: sign in and approve scopes

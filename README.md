@@ -195,16 +195,14 @@ Add to `~/.codeium/windsurf/mcp_config.json`:
 
 ### Zed
 
-Clone this repository, then add to `~/.config/zed/settings.json`:
+Add to `~/.config/zed/settings.json`:
 
 ```json
 {
   "context_servers": {
     "linearbits": {
-      "command": {
-        "path": "node",
-        "args": ["/absolute/path/to/linear-mcp/bin/linearbits-mcp.js"]
-      }
+      "command": "npx",
+      "args": ["-y", "@linearbits/mcp"]
     }
   }
 }
@@ -212,7 +210,7 @@ Clone this repository, then add to `~/.config/zed/settings.json`:
 
 ### Cline / Roo Code
 
-Add to `cline_mcp_settings.json`:
+For Cline, add to `cline_mcp_settings.json`:
 
 ```json
 {
@@ -224,6 +222,8 @@ Add to `cline_mcp_settings.json`:
   }
 }
 ```
+
+For Roo Code, add the same entry to `mcp_settings.json`, with `"type": "streamable-http"`.
 
 The [CLI reference](docs/CLI.md#client-configuration-files) lists the location of every file on macOS, Windows and Linux.
 
@@ -243,7 +243,7 @@ Most clients connect to the endpoint directly and handle sign-in themselves. Cla
 
 ## CLI Commands
 
-Run each command as `node bin/linearbits-mcp.js <command>` from your clone.
+Run each command as `npx -y @linearbits/mcp <command>`, or as `node bin/linearbits-mcp.js <command>` from a clone.
 
 | Command                 | Description                                                                                             | Options                                                |
 | ----------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
@@ -296,7 +296,7 @@ Your assistant sees only the tools that match the scopes you approved and the pr
 The approval page starts with read permissions selected. Tick a write permission there to let the assistant make changes. The CLI asks for read permissions only, so name the write scope when you sign in with it, then tick it on the approval page:
 
 ```bash
-node bin/linearbits-mcp.js login --scopes "learn:read learn:write workspace:read jobs:read erp:read"
+npx -y @linearbits/mcp login --scopes "learn:read learn:write workspace:read jobs:read erp:read"
 ```
 
 Approving a match with `decide_match` spends one AI Apply credit. `save_job` only tracks a posting and never submits an application.
@@ -311,11 +311,10 @@ Approving a match with `decide_match` spends one AI Apply credit. `save_job` onl
 
 ## Troubleshooting
 
-Start with `node bin/linearbits-mcp.js doctor`. It prints `✓` for a passed check, `✗` for a failure and `○` for a check it skipped because you are not signed in.
+Start with `npx -y @linearbits/mcp doctor`. It prints `✓` for a passed check, `✗` for a failure and `○` for a check it skipped because you are not signed in.
 
 | Symptom                                             | Cause                                                                     | Fix                                                                                        |
 | --------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `npm error 404` for `@linearbits/mcp`               | The npm package is not published                                          | Use the [clone or the `.mcpb` file](#universal-auto-installer-cli)                         |
 | `OAuth authorization failed: access_denied`         | Someone chose **Cancel** on the approval page                             | Run `login` again and choose **Allow access**, or set `LINEARBITS_MCP_TOKEN`               |
 | `Timed out waiting for OAuth approval in browser`   | Nobody approved within five minutes                                       | Run `login` again. If no browser opens, copy the printed URL into one on the same computer |
 | `○ Local Credentials` in `doctor`                   | You are not signed in with the CLI                                        | Expected when your client signs in itself. Otherwise run `login`                           |
@@ -323,7 +322,8 @@ Start with `node bin/linearbits-mcp.js doctor`. It prints `✓` for a passed che
 | `✗ Authenticated initialize` with HTTP 401          | The token or stored sign-in is wrong, expired or revoked                  | Run `login` again, or create a new Personal Access Token in the MCP Hub                    |
 | A tool is missing                                   | You did not approve its scope, or your account cannot use the product     | [Reconnect and approve the scope](#permissions--tool-catalog)                              |
 | `Skipped Zed -> ...: Could not parse existing JSON` | The settings file contains comments or trailing commas                    | Add the [entry](#install-by-client) by hand. The file was not changed                      |
-| `LinearBits MCP request timed out`                  | The server took longer than the limit                                     | Raise `LINEARBITS_MCP_TIMEOUT_MS`                                                          |
+| `LinearBits MCP request timed out`, `No answer from ...` | The server took longer than the limit                                | Raise `LINEARBITS_MCP_TIMEOUT_MS`                                                          |
+| `Could not reach ...`                               | The computer is offline, or the address is wrong or blocked               | Check your connection, `--url` and `LINEARBITS_MCP_URL`                                    |
 
 [`doctor` checks in detail](docs/CLI.md#doctor-checks) · [Support](SUPPORT.md)
 

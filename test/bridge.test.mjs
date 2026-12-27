@@ -840,6 +840,31 @@ describe('doctor', () => {
     }
   });
 
+  it('names the HTTP status of a failed check instead of printing OK or page markup', async () => {
+    const report = await runDoctor({
+      mcpUrl: 'https://example.test/api/mcp',
+      token: 'pat_1',
+      env: {},
+      fetchImpl: async (url, init = {}) => {
+        const u = String(url);
+        if (u.endsWith('/openid-configuration')) {
+          return Response.json({ error: 'not found' }, { status: 404 });
+        }
+        if (u.endsWith('/server-card.json')) return new Response('<!doctype html><title>x</title>');
+        if (!init.headers?.Authorization) return new Response('', { status: 404 });
+        const rpc = JSON.parse(init.body);
+        return rpc.method === 'initialize'
+          ? Response.json({ result: { serverInfo: { name: 'lb', version: '1' } } })
+          : new Response('', { status: 500 });
+      },
+    });
+    const summary = (name) => report.checks.find((c) => c.name === name).summary;
+    assert.equal(summary('OpenID Discovery Alias'), 'HTTP 404');
+    assert.equal(summary('MCP Server Card'), 'HTTP 200, but the answer is not JSON');
+    assert.equal(summary('Authenticated tools/list'), 'The tool list could not be read (HTTP 500)');
+    assert.equal(report.ok, false);
+  });
+
   it('matches Access-Control-Allow-Headers entries strictly instead of substrings', async () => {
     const report = await runDoctor({
       mcpUrl: 'https://example.test/api/mcp',

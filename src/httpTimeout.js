@@ -18,12 +18,43 @@ export async function raceWithSignal(promise, signal, makeAbortError) {
   }
 }
 
+const NETWORK_ERROR_HINTS = {
+  ECONNREFUSED: 'connection refused',
+  ECONNRESET: 'the connection was closed',
+  ENOTFOUND: 'the address was not found',
+  EAI_AGAIN: 'the address could not be looked up',
+  ETIMEDOUT: 'the connection timed out',
+  UND_ERR_CONNECT_TIMEOUT: 'the connection timed out',
+};
+
+/** Node reports every network failure as "fetch failed" and hides the reason in `cause`. */
+export function explainNetworkError(err, url) {
+  if (!(err instanceof TypeError) || !err.cause) return err;
+  const { code = '', message = '' } = err.cause;
+  const reason = NETWORK_ERROR_HINTS[code] || message || err.message;
+  return new Error(`Could not reach ${new URL(url).host}: ${reason}${code ? ` (${code})` : ''}`, {
+    cause: err.cause,
+  });
+}
+
 export async function fetchWithTimeout(
   fetchImpl,
   url,
   init = {},
   timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
 ) {
+  try {
+    return await fetchWithin(fetchImpl, url, init, timeoutMs);
+  } catch (err) {
+    if (err?.name === 'TimeoutError' && !init.signal) {
+      const waited = `No answer from ${new URL(url).host} within ${Number(timeoutMs)}ms`;
+      throw new DOMException(waited, 'TimeoutError');
+    }
+    throw explainNetworkError(err, url);
+  }
+}
+
+async function fetchWithin(fetchImpl, url, init, timeoutMs) {
   if (!(Number(timeoutMs) > 0) || init.signal) {
     return fetchImpl(url, init);
   }
