@@ -66,6 +66,38 @@ describe('linearbits-mcp CLI', () => {
     const missing = runCliExpectFail(['--url']);
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /Option --url requires a value/);
+
+    const badUrl = runCliExpectFail(['status', '--url', 'linearbits.com/api/mcp']);
+    assert.equal(badUrl.status, 1);
+    assert.match(badUrl.stderr, /Invalid MCP URL "linearbits\.com\/api\/mcp"/);
+
+    for (const command of ['install', 'uninstall']) {
+      const noNames = runCliExpectFail([command, '--client', ' , ', '--dry-run']);
+      assert.equal(noNames.status, 1);
+      assert.match(noNames.stderr, /--client requires at least one client name/);
+    }
+  });
+
+  it('says why the server could not be reached, and marks a stored sign-in that cannot refresh', async () => {
+    const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-cli-net-'));
+    const server = http.createServer();
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const host = `127.0.0.1:${server.address().port}`;
+    await new Promise((r) => server.close(r));
+    const args = ['--url', `http://${host}/api/mcp`, '--config-dir', configDir];
+    try {
+      const login = runCliExpectFail(['login', ...args]);
+      assert.equal(login.status, 1);
+      assert.ok(login.stderr.includes(`Could not reach ${host}: connection refused`), login.stderr);
+
+      const record = { accessToken: 'a', scope: 'learn:read', expiresAt: Date.now() - 1000 };
+      writeTokenStore({ [args[1]]: record }, configDir);
+      assert.match(runCli(['status', ...args]), /expired — run `.* login`/);
+      writeTokenStore({ [args[1]]: { ...record, refreshToken: 'r' } }, configDir);
+      assert.match(runCli(['status', ...args]), /expired — will refresh automatically/);
+    } finally {
+      fs.rmSync(configDir, { recursive: true, force: true });
+    }
   });
 
   it('supports status --json, logout --local-only, and remote revoke on logout', async () => {

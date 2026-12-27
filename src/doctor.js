@@ -45,11 +45,13 @@ export async function runDoctor({
           ok: res.ok && data !== null && dupIssues.length === 0,
           status: res.status,
           cors: res.headers.get('access-control-allow-origin') || '',
-          summary: data
-            ? dupIssues.length > 0
-              ? `${summarizeProbe(name, data)} — ${dupIssues.join('; ')}`
-              : summarizeProbe(name, data)
-            : text.slice(0, 120),
+          summary: !res.ok
+            ? `HTTP ${res.status}`
+            : !data
+              ? `HTTP ${res.status}, but the answer is not JSON`
+              : dupIssues.length > 0
+                ? `${summarizeProbe(name, data)} — ${dupIssues.join('; ')}`
+                : summarizeProbe(name, data),
         },
         data,
       };
@@ -243,7 +245,7 @@ export async function runDoctor({
       });
 
       if (initOk) {
-        const { tools, status, ok } = await fetchAllTools({
+        const { tools, status, ok, error } = await fetchAllTools({
           endpoint,
           token: auth.token,
           fetchImpl,
@@ -259,7 +261,9 @@ export async function runDoctor({
           summary:
             dupes.length > 0
               ? `${count} tool(s) available — duplicate tool(s): ${dupes.join(', ')}`
-              : `${count} tool(s) available`,
+              : ok
+                ? `${count} tool(s) available`
+                : `The tool list could not be read (${error || `HTTP ${status}`})`,
         });
       }
     } catch (err) {
@@ -317,7 +321,7 @@ async function fetchAllTools({ endpoint, token, fetchImpl, timeoutMs }) {
     }
     const json = await res.json().catch(() => null);
     if (!Array.isArray(json?.result?.tools)) {
-      return { tools, status, ok: false };
+      return { tools, status, ok: false, error: String(json?.error?.message || '') };
     }
     tools.push(...json.result.tools);
     const nextCursor = json.result.nextCursor;

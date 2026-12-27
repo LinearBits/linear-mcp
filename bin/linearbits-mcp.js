@@ -72,20 +72,25 @@ function cliHint() {
 function parseClientTargets(args, flags) {
   const targets = args.slice(1);
   if (typeof flags.client === 'string') {
-    targets.push(
-      ...flags.client
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-    );
+    const named = flags.client
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    // No name would mean "every detected client", which an empty shell variable must not trigger.
+    if (named.length === 0) throw new Error('Option --client requires at least one client name');
+    targets.push(...named);
   }
   return targets;
 }
 
-function formatExpiry(expiresAt) {
+function formatExpiry({ expiresAt, refreshToken } = {}) {
   if (!Number.isFinite(expiresAt) || expiresAt <= 0) return '';
   const ms = expiresAt - Date.now();
-  if (ms <= 0) return ' (expired — will refresh automatically)';
+  if (ms <= 0) {
+    return refreshToken
+      ? ' (expired — will refresh automatically)'
+      : ` (expired — run \`${cliHint()} login\`)`;
+  }
   const mins = Math.round(ms / 60_000);
   if (mins < 60) return ` (expires in ${mins}m)`;
   return ` (expires at ${new Date(expiresAt).toISOString()})`;
@@ -159,6 +164,12 @@ async function main() {
         if (err?.code === 'EPIPE') process.exit(0);
         throw err;
       });
+      if (process.stdin.isTTY) {
+        process.stderr.write(
+          'LinearBits MCP bridge is waiting for JSON-RPC messages from an MCP client.\n' +
+            `To set up a client, press Ctrl+C and run \`${cliHint()} install\`. For all commands, run \`${cliHint()} help\`.\n`,
+        );
+      }
       const bridge = new StdioHttpBridge({
         mcpUrl,
         token,
@@ -212,7 +223,7 @@ async function main() {
         process.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
       } else {
         const oauthLine = status.oauthConnected
-          ? `connected (${status.scopes || 'default'})${formatExpiry(stored?.expiresAt)}`
+          ? `connected (${status.scopes || 'default'})${formatExpiry(stored)}`
           : 'not connected';
         process.stdout.write(
           `Endpoint: ${status.mcpUrl}\n` +
@@ -257,6 +268,10 @@ async function main() {
           'Warning: the token was written in plain text to non-Codex client config files.\n',
         );
       }
+      const codexNote =
+        token && updated.some((r) => r.client === 'codex')
+          ? '  • Codex reads the token from LINEARBITS_MCP_TOKEN. Export it before you start Codex.\n'
+          : '';
       const bridgeNote =
         !flags.local && updated.some((r) => r.client === 'claude-desktop' || r.client === 'zed')
           ? '  • Claude Desktop / Zed entries use `npx -y @linearbits/mcp`; pass `--local` to point at this checkout instead.\n'
@@ -266,6 +281,7 @@ async function main() {
           `  • Restart your editor/assistant to load the LinearBits MCP server.\n` +
           `  • OAuth-capable clients will open ${new URL(mcpUrl).origin}/connect on first use.\n` +
           bridgeNote +
+          codexNote +
           `  • For Claude Desktop / Zed stdio bridge, run \`${cliHint()} login\` if you prefer pre-authenticating.\n`,
       );
       return;

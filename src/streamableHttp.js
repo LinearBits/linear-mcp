@@ -1,5 +1,5 @@
 import { PACKAGE_VERSION } from './constants.js';
-import { raceWithSignal } from './httpTimeout.js';
+import { explainNetworkError, raceWithSignal } from './httpTimeout.js';
 
 function encodeMcpNameHeader(name) {
   return /^[\x20-\x7e]+$/.test(name)
@@ -138,7 +138,7 @@ export async function dispatchMcpRequest({
     return { res, touchTimeout, clearAttemptTimeout, raceTimeout };
   } catch (err) {
     clearAttemptTimeout();
-    throw err;
+    throw explainNetworkError(err, mcpUrl);
   }
 }
 
