@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -75,6 +75,45 @@ describe('linearbits-mcp CLI', () => {
       const noNames = runCliExpectFail([command, '--client', ' , ', '--dry-run']);
       assert.equal(noNames.status, 1);
       assert.match(noNames.stderr, /--client requires at least one client name/);
+    }
+  });
+
+  it('rejects an argument a command would ignore, and points a stray address at --url', () => {
+    const stray = runCliExpectFail(['login', 'https://lb.example/api/mcp']);
+    assert.equal(stray.status, 1);
+    assert.match(stray.stderr, /pass --url https:\/\/lb\.example\/api\/mcp/);
+    assert.match(runCliExpectFail(['status', 'now']).stderr, /does not take the argument "now"/);
+    assert.match(
+      runCliExpectFail(['status', '--url', 'https://me:secret@lb.example/mcp']).stderr,
+      /must not contain a user name or password/,
+    );
+  });
+
+  it('says that a token in the environment outlives logout', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-logout-'));
+    try {
+      const out = runCli(['logout', '--config-dir', dir], { env: { LINEARBITS_MCP_TOKEN: 'pat' } });
+      assert.match(out, /LINEARBITS_MCP_TOKEN or --token is still set/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('stops the registry scripts on an unknown option before they publish or create a key', () => {
+    for (const script of ['publish-registry.mjs', 'setup-registry-auth.mjs']) {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-registry-'));
+      try {
+        const res = spawnSync(
+          process.execPath,
+          [path.join(path.dirname(BIN), '..', 'scripts', script), '--dry-run'],
+          { encoding: 'utf8', env: { ...process.env, XDG_CONFIG_HOME: home, PATH: '' } },
+        );
+        assert.notEqual(res.status, 0);
+        assert.match(res.stderr, /Unknown option: --dry-run/);
+        assert.deepEqual(fs.readdirSync(home), []);
+      } finally {
+        fs.rmSync(home, { recursive: true, force: true });
+      }
     }
   });
 

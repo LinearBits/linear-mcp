@@ -5,6 +5,7 @@ import {
   resolveAccessToken,
 } from './auth.js';
 import { DEFAULT_MCP_URL, PACKAGE_VERSION, normalizeMcpUrl } from './constants.js';
+import { timeoutFromEnv } from './httpTimeout.js';
 
 const CORS_TEST_ORIGIN = 'https://claude.ai';
 const MAX_TOOL_LIST_PAGES = 10;
@@ -15,7 +16,7 @@ export async function runDoctor({
   env = process.env,
   configDir = defaultConfigDir(env),
   fetchImpl = fetch,
-  timeoutMs = Number(env.LINEARBITS_MCP_TIMEOUT_MS) || DEFAULT_FETCH_TIMEOUT_MS,
+  timeoutMs = timeoutFromEnv(env, DEFAULT_FETCH_TIMEOUT_MS),
   loginCommand = 'linearbits-mcp login',
 } = {}) {
   const endpoint = normalizeMcpUrl(mcpUrl);
@@ -241,13 +242,14 @@ export async function runDoctor({
           ? `${initJson.result.serverInfo.name} v${initJson.result.serverInfo.version} (${initJson.result.protocolVersion})`
           : initRes.status === 401
             ? `HTTP 401 (token invalid, expired, or revoked — run \`${loginCommand}\` or check LINEARBITS_MCP_TOKEN)`
-            : `HTTP ${initRes.status}`,
+            : `HTTP ${initRes.status}${initJson?.error?.message ? `: ${initJson.error.message}` : ''}`,
       });
 
       if (initOk) {
         const { tools, status, ok, error } = await fetchAllTools({
           endpoint,
           token: auth.token,
+          protocolVersion: String(initJson.result.protocolVersion || ''),
           fetchImpl,
           timeoutMs,
         });
@@ -293,7 +295,7 @@ export async function runDoctor({
   };
 }
 
-async function fetchAllTools({ endpoint, token, fetchImpl, timeoutMs }) {
+async function fetchAllTools({ endpoint, token, protocolVersion, fetchImpl, timeoutMs }) {
   const tools = [];
   const seenCursors = new Set();
   let cursor = '';
@@ -310,6 +312,8 @@ async function fetchAllTools({ endpoint, token, fetchImpl, timeoutMs }) {
           'Content-Type': 'application/json',
           Accept: 'application/json',
           Authorization: `Bearer ${token}`,
+          'User-Agent': `linearbits-mcp/${PACKAGE_VERSION}`,
+          ...(protocolVersion ? { 'MCP-Protocol-Version': protocolVersion } : {}),
         },
         body: JSON.stringify({ jsonrpc: '2.0', id: page + 2, method: 'tools/list', params }),
       },
@@ -371,7 +375,7 @@ function summarizeProbe(name, data) {
     return `issuer=${data.issuer} auth=${data.authorization_endpoint}`;
   }
   if (data.resource) {
-    return `resource=${data.resource} scopes=${(data.scopes_supported || []).join(',')}`;
+    return `resource=${data.resource} scopes=${[data.scopes_supported ?? []].flat().join(',')}`;
   }
   return 'OK';
 }

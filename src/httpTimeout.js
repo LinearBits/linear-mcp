@@ -1,5 +1,13 @@
 export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
 
+// Node runs a timer above this limit after 1 ms, which would fail every request at once.
+const MAX_TIMER_MS = 2_147_483_647;
+
+export function timeoutFromEnv(env, fallbackMs) {
+  const ms = Number(env?.LINEARBITS_MCP_TIMEOUT_MS);
+  return ms > 0 ? Math.min(ms, MAX_TIMER_MS) : fallbackMs;
+}
+
 export async function raceWithSignal(promise, signal, makeAbortError) {
   if (signal.aborted) {
     throw signal.reason ?? makeAbortError();
@@ -25,6 +33,20 @@ const NETWORK_ERROR_HINTS = {
   EAI_AGAIN: 'the address could not be looked up',
   ETIMEDOUT: 'the connection timed out',
   UND_ERR_CONNECT_TIMEOUT: 'the connection timed out',
+  UND_ERR_HEADERS_TIMEOUT: 'the server took too long to answer',
+  UND_ERR_SOCKET: 'the connection was closed',
+  EHOSTUNREACH: 'there is no route to the address',
+  ENETUNREACH: 'the network is offline or unreachable',
+  EPIPE: 'the connection was closed',
+  CERT_HAS_EXPIRED: 'its security certificate has expired',
+  DEPTH_ZERO_SELF_SIGNED_CERT:
+    'its security certificate is self-signed. Set NODE_EXTRA_CA_CERTS to trust it',
+  SELF_SIGNED_CERT_IN_CHAIN:
+    'its security certificate comes from an unknown authority, often a company proxy. Set NODE_EXTRA_CA_CERTS to trust it',
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE:
+    'its security certificate could not be verified, often because of a company proxy. Set NODE_EXTRA_CA_CERTS to trust it',
+  UNABLE_TO_GET_ISSUER_CERT_LOCALLY:
+    'its security certificate could not be verified, often because of a company proxy. Set NODE_EXTRA_CA_CERTS to trust it',
 };
 
 /** Node reports every network failure as "fetch failed" and hides the reason in `cause`. */
@@ -80,5 +102,20 @@ export async function readJsonOrNull(res) {
     return parsed && typeof parsed === 'object' ? parsed : null;
   } catch {
     return null;
+  }
+}
+
+/** A short reason from an error body. A proxy's HTML page says nothing a user can act on. */
+export function describeErrorBody(errText) {
+  const text = String(errText || '').trim();
+  if (!text) return '';
+  try {
+    const { error, error_description: description, message } = JSON.parse(text) ?? {};
+    for (const reason of [error?.message, description, error, message]) {
+      if (typeof reason === 'string' && reason.trim()) return reason.trim();
+    }
+    return '';
+  } catch {
+    return text.startsWith('<') ? '' : text.slice(0, 200);
   }
 }

@@ -6,7 +6,8 @@ import {
   refreshAccessToken,
   resolveAccessToken,
 } from './auth.js';
-import { normalizeMcpUrl } from './constants.js';
+import { envSetting, isLoopbackHost, normalizeMcpUrl } from './constants.js';
+import { timeoutFromEnv } from './httpTimeout.js';
 import {
   buildMcpRequestHeaders,
   consumeSseStream,
@@ -29,13 +30,13 @@ export class StdioHttpBridge {
     fetchImpl = fetch,
     openUrl,
     interactive = true,
-    timeoutMs = Number(env.LINEARBITS_MCP_TIMEOUT_MS) || DEFAULT_BRIDGE_TIMEOUT_MS,
+    timeoutMs = timeoutFromEnv(env, DEFAULT_BRIDGE_TIMEOUT_MS),
     expirySkewMs = DEFAULT_EXPIRY_SKEW_MS,
     onOutput = (line) => process.stdout.write(`${line}\n`),
     logger = (msg) => process.stderr.write(`${msg}\n`),
   } = {}) {
     this.mcpUrl = normalizeMcpUrl(mcpUrl);
-    this.staticToken = String(token || env.LINEARBITS_MCP_TOKEN || '').trim();
+    this.staticToken = envSetting(token) || envSetting(env.LINEARBITS_MCP_TOKEN);
     this.env = env;
     this.configDir = configDir;
     this.fetchImpl = fetchImpl;
@@ -250,9 +251,16 @@ export class StdioHttpBridge {
 
       if (!res.ok) {
         const errText = await raceTimeout(res.text());
-        if (expectsReply) {
-          failAwaiting(formatHttpErrorMessage(res.status, errText));
+        const message = formatHttpErrorMessage(res.status, errText, {
+          retryAfter: res.headers.get('retry-after') || '',
+          hint: res.status === 401 ? this.signInHint() : '',
+        });
+        if (!expectsReply) {
+          this.logger(`[linearbits-mcp] the server refused a notification: ${message}`);
+          return;
         }
+        if (res.status !== 401) this.relayErrorBody(errText, awaiting);
+        failAwaiting(message);
         return;
       }
 
@@ -295,6 +303,32 @@ export class StdioHttpBridge {
     this.onOutput(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }));
   }
 
+  signInHint() {
+    return this.staticToken
+      ? 'Check the token in LINEARBITS_MCP_TOKEN or --token, or create a new one under Profile -> Integrations.'
+      : 'Run `linearbits-mcp login` to sign in again.';
+  }
+
+  /** Pass on a JSON-RPC error the server sent with a failed status, so its code and data survive. */
+  relayErrorBody(errText, awaiting) {
+    let payload;
+    try {
+      payload = JSON.parse(errText);
+    } catch {
+      return;
+    }
+    if (!Number.isInteger(payload?.error?.code) || typeof payload.error.message !== 'string')
+      return;
+    const id = awaiting.has(payload.id)
+      ? payload.id
+      : awaiting.size === 1
+        ? [...awaiting][0]
+        : null;
+    if (id === null) return;
+    awaiting.delete(id);
+    this.onOutput(JSON.stringify({ jsonrpc: '2.0', id, error: payload.error }));
+  }
+
   /**
    * Write one server payload as one stdio line (stdio framing is newline
    * delimited, HTTP bodies may be pretty-printed) and mark what it answers.
@@ -317,6 +351,12 @@ export class StdioHttpBridge {
   }
 
   start(input = process.stdin) {
+    const { protocol, hostname } = new URL(this.mcpUrl);
+    if (protocol === 'http:' && !isLoopbackHost(hostname)) {
+      this.logger(
+        `[linearbits-mcp] warning: ${this.mcpUrl} is not encrypted, so others on the network can read your token. Use https://.`,
+      );
+    }
     const rl = readline.createInterface({ input, crlfDelay: Infinity });
     const pending = new Set();
     rl.on('line', (line) => {

@@ -42,6 +42,13 @@ export function generateRegistryAuthProof(keyPath = defaultKeyPath(), { overwrit
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const keyArgIdx = process.argv.indexOf('--key-file');
+  // A run without a key creates one, so `--help` or a typo must not get that far.
+  const unknown = process.argv
+    .slice(2)
+    .find((arg, i) => arg !== '--force' && arg !== '--key-file' && i + 2 !== keyArgIdx + 1);
+  if (unknown !== undefined) {
+    throw new Error(`Unknown option: ${unknown}. Supported options: --key-file <path>, --force.`);
+  }
   if (
     keyArgIdx !== -1 &&
     (!process.argv[keyArgIdx + 1] || process.argv[keyArgIdx + 1].startsWith('-'))

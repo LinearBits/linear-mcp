@@ -564,6 +564,57 @@ describe('login callback server', () => {
         }),
         /invalid client_id/i,
       );
+
+      const loginWithTokenResponse = (respond, callbackParams) =>
+        loginWithOAuth({
+          mcpUrl: 'https://third.example/api/mcp',
+          configDir,
+          logger: () => {},
+          fetchImpl: async (url, init) => {
+            const u = String(url);
+            if (u.includes('/.well-known/oauth-protected-resource')) {
+              return new Response('', { status: 404 });
+            }
+            if (u.includes('/.well-known/')) {
+              return Response.json({
+                authorization_endpoint: 'https://third.example/connect',
+                token_endpoint: 'https://third.example/token',
+                registration_endpoint: 'https://third.example/register',
+              });
+            }
+            if (u.endsWith('/register')) return Response.json({ client_id: 'c3' });
+            return respond(init);
+          },
+          openUrl: async (target) => {
+            const authorize = new URL(target);
+            const back = new URL(authorize.searchParams.get('redirect_uri'));
+            back.searchParams.set('state', authorize.searchParams.get('state'));
+            for (const [key, value] of Object.entries(callbackParams)) {
+              back.searchParams.set(key, value);
+            }
+            await fetch(back).catch(() => {});
+          },
+        });
+      await assert.rejects(
+        loginWithTokenResponse(() => assert.fail('no token request'), {
+          error: 'invalid_scope',
+          error_description: 'jobs:read is not available',
+        }),
+        /OAuth authorization failed: invalid_scope \(jobs:read is not available\)$/,
+      );
+      await assert.rejects(
+        loginWithTokenResponse(
+          (init) => {
+            assert.equal(init.redirect, 'error', 'a redirect would hand the code to another host');
+            return Response.json(
+              { error: 'invalid_grant', error_description: 'the code was already used' },
+              { status: 400 },
+            );
+          },
+          { code: 'ok' },
+        ),
+        /token exchange failed \(HTTP 400\): the code was already used$/,
+      );
     } finally {
       fs.rmSync(configDir, { recursive: true, force: true });
     }
