@@ -105,17 +105,23 @@ export async function readJsonOrNull(res) {
   }
 }
 
+function sanitizeErrorSnippet(raw) {
+  const cleaned = String(raw || '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const points = Array.from(cleaned);
+  return points.length > 200 ? points.slice(0, 200).join('') : cleaned;
+}
+
 /** A short reason from an error body. A proxy's HTML page says nothing a user can act on. */
 export function describeErrorBody(errText) {
   const text = String(errText || '').trim();
   if (!text) return '';
   try {
-    const { error, error_description: description, message } = JSON.parse(text) ?? {};
-    for (const reason of [error?.message, description, error, message]) {
-      if (typeof reason === 'string' && reason.trim()) return reason.trim();
+    const { error, error_description: description, detail, message, title } = JSON.parse(text) ?? {};
+    for (const reason of [error?.message, description, detail, error, message, title]) {
+      if (typeof reason === 'string' && reason.trim()) return sanitizeErrorSnippet(reason);
     }
     return '';
   } catch {
-    return text.startsWith('<') ? '' : text.slice(0, 200);
+    return text.startsWith('<') ? '' : sanitizeErrorSnippet(text);
   }
 }

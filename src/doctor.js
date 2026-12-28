@@ -5,7 +5,7 @@ import {
   resolveAccessToken,
 } from './auth.js';
 import { DEFAULT_MCP_URL, PACKAGE_VERSION, normalizeMcpUrl } from './constants.js';
-import { timeoutFromEnv } from './httpTimeout.js';
+import { describeErrorBody, timeoutFromEnv } from './httpTimeout.js';
 
 const CORS_TEST_ORIGIN = 'https://claude.ai';
 const MAX_TOOL_LIST_PAGES = 10;
@@ -231,7 +231,14 @@ export async function runDoctor({
         },
         timeoutMs,
       );
-      const initJson = await initRes.json().catch(() => null);
+      const initText = await initRes.text().catch(() => '');
+      let initJson = null;
+      try {
+        initJson = initText ? JSON.parse(initText) : null;
+      } catch {
+        initJson = null;
+      }
+      const initReason = describeErrorBody(initText);
       const initOk = initRes.ok && Boolean(initJson?.result?.serverInfo?.name);
       checks.push({
         name: 'Authenticated initialize',
@@ -242,7 +249,7 @@ export async function runDoctor({
           ? `${initJson.result.serverInfo.name} v${initJson.result.serverInfo.version} (${initJson.result.protocolVersion})`
           : initRes.status === 401
             ? `HTTP 401 (token invalid, expired, or revoked — run \`${loginCommand}\` or check LINEARBITS_MCP_TOKEN)`
-            : `HTTP ${initRes.status}${initJson?.error?.message ? `: ${initJson.error.message}` : ''}`,
+            : `HTTP ${initRes.status}${initReason ? `: ${initReason}` : ''}`,
       });
 
       if (initOk) {
@@ -321,11 +328,18 @@ async function fetchAllTools({ endpoint, token, protocolVersion, fetchImpl, time
     );
     status = res.status;
     if (!res.ok) {
-      return { tools, status, ok: false };
+      const errText = await res.text().catch(() => '');
+      return { tools, status, ok: false, error: describeErrorBody(errText) };
     }
-    const json = await res.json().catch(() => null);
+    const text = await res.text().catch(() => '');
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = null;
+    }
     if (!Array.isArray(json?.result?.tools)) {
-      return { tools, status, ok: false, error: String(json?.error?.message || '') };
+      return { tools, status, ok: false, error: describeErrorBody(text) };
     }
     tools.push(...json.result.tools);
     const nextCursor = json.result.nextCursor;

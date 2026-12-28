@@ -658,7 +658,7 @@ describe('logout and revocation', () => {
       });
       assert.equal(res.cleared, true);
       assert.equal(res.revoked, false);
-      assert.equal(res.revokeError, 'HTTP 503');
+      assert.equal(res.revokeError, 'HTTP 503: down');
       assert.equal(getStoredAuth(mcpUrl, configDir), null);
     });
 
