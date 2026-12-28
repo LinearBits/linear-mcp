@@ -976,4 +976,30 @@ describe('doctor', () => {
     });
     assert.equal(report.checks.find((c) => c.name === 'CORS Preflight').ok, false);
   });
+
+  it('surfaces RFC 7807 Problem detail and title from failed responses', async () => {
+    const problemBody = JSON.stringify({
+      type: 'https://linearbits.com/problems/rate-limit',
+      title: 'Too Many Requests',
+      status: 429,
+      detail: 'Rate limit exceeded for token.',
+      code: 'rate_limit',
+      request_id: 'req-123',
+    });
+    const report = await runDoctor({
+      mcpUrl: 'https://example.test/api/mcp',
+      token: 'pat_1',
+      env: {},
+      fetchImpl: async (url, init = {}) => {
+        if (!init.headers?.Authorization) return new Response('', { status: 404 });
+        return new Response(problemBody, {
+          status: 429,
+          headers: { 'Content-Type': 'application/problem+json' },
+        });
+      },
+    });
+    const initCheck = report.checks.find((c) => c.name === 'Authenticated initialize');
+    assert.equal(initCheck.ok, false);
+    assert.equal(initCheck.summary, 'HTTP 429: Rate limit exceeded for token.');
+  });
 });

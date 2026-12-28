@@ -110,8 +110,8 @@ export function describeErrorBody(errText) {
   const text = String(errText || '').trim();
   if (!text) return '';
   try {
-    const { error, error_description: description, message } = JSON.parse(text) ?? {};
-    for (const reason of [error?.message, description, error, message]) {
+    const { error, error_description: description, detail, message, title } = JSON.parse(text) ?? {};
+    for (const reason of [error?.message, description, detail, error, message, title]) {
       if (typeof reason === 'string' && reason.trim()) return reason.trim();
     }
     return '';

@@ -1,5 +1,9 @@
-export const PACKAGE_NAME = '@linearbits/mcp';
-export const PACKAGE_VERSION = '1.1.1';
+import { readFileSync } from 'node:fs';
+
+const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+
+export const PACKAGE_NAME = PKG.name;
+export const PACKAGE_VERSION = PKG.version;
 export const SERVER_REGISTRY_NAME = 'com.linearbits/linearbits';
 export const DEFAULT_MCP_URL = 'https://linearbits.com/api/mcp';
 export const DEFAULT_APP_URL = 'https://linearbits.com';
