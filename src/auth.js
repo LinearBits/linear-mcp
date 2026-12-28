@@ -84,7 +84,9 @@ export async function revokeStoredAuth(
       if (res.ok) {
         revoked = true;
       } else {
-        revokeError = `HTTP ${res.status}`;
+        const errText = await res.text().catch(() => '');
+        const reason = describeErrorBody(errText);
+        revokeError = reason ? `HTTP ${res.status}: ${reason}` : `HTTP ${res.status}`;
       }
     } catch (err) {
       revokeError = err instanceof Error ? err.message : String(err);
@@ -280,7 +282,10 @@ export async function refreshAccessToken({
   if (!res.ok) {
     const failure = await readJsonOrNull(res);
     const latest = getStoredAuth(endpoint, configDir);
-    if (failure?.error === 'invalid_client' && latest?.refreshToken === record.refreshToken) {
+    if (
+      (failure?.error === 'invalid_client' || failure?.code === 'invalid_client') &&
+      latest?.refreshToken === record.refreshToken
+    ) {
       saveStoredAuth(endpoint, { ...latest, clientId: '' }, configDir);
     }
     return null;

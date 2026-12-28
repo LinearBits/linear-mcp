@@ -328,7 +328,8 @@ async function fetchAllTools({ endpoint, token, protocolVersion, fetchImpl, time
     );
     status = res.status;
     if (!res.ok) {
-      return { tools, status, ok: false };
+      const errText = await res.text().catch(() => '');
+      return { tools, status, ok: false, error: describeErrorBody(errText) };
     }
     const text = await res.text().catch(() => '');
     let json = null;
