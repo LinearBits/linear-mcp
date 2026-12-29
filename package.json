@@ -66,5 +66,11 @@
   "engines": {
     "node": ">=20.0.0"
   },
-  "mcpName": "com.linearbits/linearbits"
+  "mcpName": "com.linearbits/linearbits",
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "ajv": "^8.21.0",
+    "jsonc-parser": "^3.3.1",
+    "toml-eslint-parser": "^1.0.3"
+  }
 }
