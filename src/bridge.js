@@ -8,6 +8,7 @@ import {
 } from './auth.js';
 import { envSetting, isLoopbackHost, normalizeMcpUrl } from './constants.js';
 import { timeoutFromEnv } from './httpTimeout.js';
+import { writeStderrLog } from './logger.js';
 import {
   buildMcpRequestHeaders,
   consumeSseStream,
@@ -33,7 +34,7 @@ export class StdioHttpBridge {
     timeoutMs = timeoutFromEnv(env, DEFAULT_BRIDGE_TIMEOUT_MS),
     expirySkewMs = DEFAULT_EXPIRY_SKEW_MS,
     onOutput = (line) => process.stdout.write(`${line}\n`),
-    logger = (msg) => process.stderr.write(`${msg}\n`),
+    logger = (msg) => writeStderrLog('warn', msg),
   } = {}) {
     this.mcpUrl = normalizeMcpUrl(mcpUrl);
     this.staticToken = envSetting(token) || envSetting(env.LINEARBITS_MCP_TOKEN);

@@ -22,6 +22,7 @@ const SOURCE_EXT_RE = /\.(?:js|mjs|cjs)$/;
 const MODULE_LAYERS = {
   'src/constants.js': 0,
   'src/atomicFile.js': 0,
+  'src/logger.js': 0,
   'src/httpTimeout.js': 1,
   'src/tokenStore.js': 1,
   'src/oauthCallback.js': 1,
