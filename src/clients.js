@@ -230,10 +230,17 @@ function cleanEmptyEnv(entry) {
   return entry;
 }
 
+const TOML_ROOT = String.raw`(?:mcp_servers|"mcp_servers"|'mcp_servers')`;
+const TOML_NAME = String.raw`(?:linearbits|"linearbits"|'linearbits')`;
+const LINEARBITS_TOML_HEADER_RE = new RegExp(
+  `^\\[\\s*${TOML_ROOT}\\s*\\.\\s*${TOML_NAME}\\s*(?:\\.[^\\]]+)?\\]\\s*(?:#.*)?$`,
+);
+const MCP_SERVERS_TABLE_RE = new RegExp(`^\\[\\s*${TOML_ROOT}\\s*\\]\\s*(?:#.*)?$`);
+const INLINE_IN_ROOT = new RegExp(`^${TOML_ROOT}\\s*(?:=|\\.\\s*${TOML_NAME}\\s*[.=])`);
+const INLINE_IN_TABLE = new RegExp(`^${TOML_NAME}\\s*[.=]`);
+
 function isLinearbitsTomlHeader(trimmed) {
-  return /^\[\s*mcp_servers\s*\.\s*(?:linearbits|"linearbits"|'linearbits')\s*(?:\.[^\]]+)?\]\s*(?:#.*)?$/.test(
-    trimmed,
-  );
+  return LINEARBITS_TOML_HEADER_RE.test(trimmed);
 }
 
 /** Comments set apart by a blank line introduce the next table, so they are not ours to drop. */
@@ -243,32 +250,37 @@ function commentsAboveNextTable(skippedLines) {
   return start > 0 && skippedLines[start - 1].trim() === '' ? skippedLines.slice(start) : [];
 }
 
-/** The multi-line string delimiter still open after `line`, or '' when none is. */
-function openTomlString(line, open) {
+/**
+ * Scan one TOML line for an unclosed multi-line string delimiter and the net
+ * square-bracket depth change outside strings and comments.
+ */
+function scanTomlLine(line, open) {
   let rest = line;
+  let bracketDelta = 0;
   if (open) {
     const close = open === '"""' ? /^(?:\\.|[^\\])*?"""/.exec(rest) : /^.*?'''/.exec(rest);
-    if (!close) return open;
+    if (!close) return { openString: open, bracketDelta: 0 };
     rest = rest.slice(close[0].length);
   }
-  for (const { 0: token, index } of rest.matchAll(/"""|'''|"(?:\\.|[^"\\])*"|'[^']*'|#/g)) {
-    if (token === '#') return '';
-    if (token === '"""' || token === "'''") {
-      return openTomlString(rest.slice(index + 3), token);
+  for (const { 0: token, index } of rest.matchAll(
+    /"""|'''|"(?:\\.|[^"\\])*"|'[^']*'|#|\[|\]/g,
+  )) {
+    if (token === '#') return { openString: '', bracketDelta };
+    if (token === '[') bracketDelta += 1;
+    else if (token === ']') bracketDelta -= 1;
+    else if (token === '"""' || token === "'''") {
+      const nested = scanTomlLine(rest.slice(index + 3), token);
+      return { openString: nested.openString, bracketDelta: bracketDelta + nested.bracketDelta };
     }
   }
-  return '';
+  return { openString: '', bracketDelta };
 }
-
-const TOML_NAME = String.raw`(?:linearbits|"linearbits"|'linearbits')`;
-const INLINE_IN_ROOT = new RegExp(`^mcp_servers\\s*(?:=|\\.\\s*${TOML_NAME}\\s*[.=])`);
-const INLINE_IN_TABLE = new RegExp(`^${TOML_NAME}\\s*[.=]`);
 
 /** Adding a table for a server the file already defines inline would make the TOML invalid. */
 function assertNoInlineServer(trimmed, table) {
   const inline =
     (table === '' && INLINE_IN_ROOT.test(trimmed)) ||
-    (/^\[\s*mcp_servers\s*\]/.test(table) && INLINE_IN_TABLE.test(trimmed));
+    (MCP_SERVERS_TABLE_RE.test(table) && INLINE_IN_TABLE.test(trimmed));
   if (!inline) return;
   throw new Error(
     'The file defines its MCP servers inline, which this tool cannot edit. The file was not changed. ' +
@@ -287,14 +299,18 @@ function rewriteTomlServerSection(existingText, replacement = null) {
   const out = [];
   let table = '';
   let openString = '';
+  let bracketDepth = 0;
   let skipping = false;
   let found = false;
   let skipped = [];
 
   for (const line of lines) {
     const inString = openString !== '';
-    openString = openTomlString(line, openString);
-    if (inString) {
+    const inArray = bracketDepth > 0;
+    const scan = scanTomlLine(line, openString);
+    openString = scan.openString;
+    if (inString || inArray) {
+      bracketDepth = Math.max(0, bracketDepth + scan.bracketDelta);
       (skipping ? skipped : out).push(line);
       continue;
     }
@@ -309,7 +325,7 @@ function rewriteTomlServerSection(existingText, replacement = null) {
       table = trimmed;
       continue;
     }
-    if (trimmed.startsWith('[') && (skipping || /^\[.*\]\s*(?:#.*)?$/.test(trimmed))) {
+    if (trimmed.startsWith('[') && /^\[.*\]\s*(?:#.*)?$/.test(trimmed)) {
       table = trimmed;
       if (skipping) {
         dropTrailingBlankLines(out);
@@ -318,6 +334,7 @@ function rewriteTomlServerSection(existingText, replacement = null) {
         skipping = false;
       }
     }
+    bracketDepth = Math.max(0, bracketDepth + scan.bracketDelta);
     if (skipping) {
       skipped.push(line);
     } else {
@@ -385,7 +402,16 @@ export function installForClient(
 
   const doc = fs.existsSync(filePath) ? readJsonObject(filePath) : {};
   const rootKey = client.rootKey || 'mcpServers';
-  if (!doc[rootKey] || typeof doc[rootKey] !== 'object' || Array.isArray(doc[rootKey])) {
+  if (
+    Object.hasOwn(doc, rootKey) &&
+    doc[rootKey] !== null &&
+    (typeof doc[rootKey] !== 'object' || Array.isArray(doc[rootKey]))
+  ) {
+    throw new Error(
+      `Expected JSON object for "${rootKey}" in ${filePath}. The file was not changed.`,
+    );
+  }
+  if (!doc[rootKey]) {
     doc[rootKey] = {};
   }
   const current = Object.hasOwn(doc[rootKey], 'linearbits') ? doc[rootKey].linearbits : null;

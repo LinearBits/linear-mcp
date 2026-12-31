@@ -6,6 +6,7 @@ import {
 } from './auth.js';
 import { DEFAULT_MCP_URL, PACKAGE_VERSION, normalizeMcpUrl } from './constants.js';
 import { describeErrorBody, timeoutFromEnv } from './httpTimeout.js';
+import { parseSseEvents } from './streamableHttp.js';
 
 const CORS_TEST_ORIGIN = 'https://claude.ai';
 const MAX_TOOL_LIST_PAGES = 10;
@@ -88,6 +89,7 @@ export async function runDoctor({
         timeoutMs,
       );
       const wwwAuth = res.headers.get('www-authenticate') || '';
+      res.body?.cancel?.().catch(() => {});
       const hasMeta = wwwAuth.includes('resource_metadata=');
       return {
         name: 'Unauthenticated OAuth Challenge',
@@ -125,7 +127,9 @@ export async function runDoctor({
         timeoutMs,
       );
       const allowOrigin = res.headers.get('access-control-allow-origin') || '';
-      const allowedHeaderList = (res.headers.get('access-control-allow-headers') || '')
+      const allowHeadersRaw = res.headers.get('access-control-allow-headers') || '';
+      res.body?.cancel?.().catch(() => {});
+      const allowedHeaderList = allowHeadersRaw
         .toLowerCase()
         .split(',')
         .map((h) => h.trim())
@@ -156,10 +160,12 @@ export async function runDoctor({
     }
   };
 
+  const prmPath =
+    parsedEndpoint.pathname && parsedEndpoint.pathname !== '/' ? parsedEndpoint.pathname : '';
   const [prm, asm, oidc, card, challengeCheck, corsCheck] = await Promise.all([
     probeJson(
       'OAuth Protected Resource',
-      `${origin}/.well-known/oauth-protected-resource${parsedEndpoint.pathname}`,
+      `${origin}/.well-known/oauth-protected-resource${prmPath}`,
     ),
     probeJson('OAuth Authorization Server', `${origin}/.well-known/oauth-authorization-server`),
     probeJson('OpenID Discovery Alias', `${origin}/.well-known/openid-configuration`),
@@ -214,7 +220,7 @@ export async function runDoctor({
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Accept: 'application/json',
+            Accept: 'application/json, text/event-stream',
             Authorization: `Bearer ${auth.token}`,
             'User-Agent': `linearbits-mcp/${PACKAGE_VERSION}`,
           },
@@ -232,12 +238,8 @@ export async function runDoctor({
         timeoutMs,
       );
       const initText = await initRes.text().catch(() => '');
-      let initJson = null;
-      try {
-        initJson = initText ? JSON.parse(initText) : null;
-      } catch {
-        initJson = null;
-      }
+      const initJson = parseRpcResponseText(initRes, initText, 1);
+      const sessionId = (initRes.headers.get('mcp-session-id') || '').trim();
       const initReason = describeErrorBody(initText);
       const initOk = initRes.ok && Boolean(initJson?.result?.serverInfo?.name);
       checks.push({
@@ -257,6 +259,7 @@ export async function runDoctor({
           endpoint,
           token: auth.token,
           protocolVersion: String(initJson.result.protocolVersion || ''),
+          sessionId,
           fetchImpl,
           timeoutMs,
         });
@@ -268,11 +271,11 @@ export async function runDoctor({
           ok: ok && count > 0 && dupes.length === 0,
           status,
           summary:
-            dupes.length > 0
-              ? `${count} tool(s) available — duplicate tool(s): ${dupes.join(', ')}`
-              : ok
-                ? `${count} tool(s) available`
-                : `The tool list could not be read (${error || `HTTP ${status}`})`,
+            !ok
+              ? `The tool list could not be read (${error || `HTTP ${status}`})${dupes.length > 0 ? ` — duplicate tool(s): ${dupes.join(', ')}` : ''}`
+              : dupes.length > 0
+                ? `${count} tool(s) available — duplicate tool(s): ${dupes.join(', ')}`
+                : `${count} tool(s) available`,
         });
       }
     } catch (err) {
@@ -302,7 +305,37 @@ export async function runDoctor({
   };
 }
 
-async function fetchAllTools({ endpoint, token, protocolVersion, fetchImpl, timeoutMs }) {
+function parseRpcResponseText(res, text, requestId) {
+  const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('text/event-stream')) {
+    let fallback = null;
+    for (const payload of parseSseEvents(text)) {
+      try {
+        const msg = JSON.parse(payload);
+        if (!msg || typeof msg !== 'object') continue;
+        if (msg.id === requestId) return msg;
+        if (!fallback && msg.method === undefined) fallback = msg;
+      } catch {
+        // Ignore non-JSON SSE events.
+      }
+    }
+    return fallback;
+  }
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchAllTools({
+  endpoint,
+  token,
+  protocolVersion,
+  sessionId = '',
+  fetchImpl,
+  timeoutMs,
+}) {
   const tools = [];
   const seenCursors = new Set();
   let cursor = '';
@@ -310,6 +343,7 @@ async function fetchAllTools({ endpoint, token, protocolVersion, fetchImpl, time
 
   for (let page = 0; page < MAX_TOOL_LIST_PAGES; page++) {
     const params = cursor ? { cursor } : {};
+    const requestId = page + 2;
     const res = await fetchWithTimeout(
       fetchImpl,
       endpoint,
@@ -317,12 +351,13 @@ async function fetchAllTools({ endpoint, token, protocolVersion, fetchImpl, time
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Accept: 'application/json',
+          Accept: 'application/json, text/event-stream',
           Authorization: `Bearer ${token}`,
           'User-Agent': `linearbits-mcp/${PACKAGE_VERSION}`,
           ...(protocolVersion ? { 'MCP-Protocol-Version': protocolVersion } : {}),
+          ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
         },
-        body: JSON.stringify({ jsonrpc: '2.0', id: page + 2, method: 'tools/list', params }),
+        body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method: 'tools/list', params }),
       },
       timeoutMs,
     );
@@ -332,25 +367,33 @@ async function fetchAllTools({ endpoint, token, protocolVersion, fetchImpl, time
       return { tools, status, ok: false, error: describeErrorBody(errText) };
     }
     const text = await res.text().catch(() => '');
-    let json = null;
-    try {
-      json = text ? JSON.parse(text) : null;
-    } catch {
-      json = null;
-    }
+    const json = parseRpcResponseText(res, text, requestId);
     if (!Array.isArray(json?.result?.tools)) {
       return { tools, status, ok: false, error: describeErrorBody(text) };
     }
     tools.push(...json.result.tools);
     const nextCursor = json.result.nextCursor;
-    if (!nextCursor || typeof nextCursor !== 'string' || seenCursors.has(nextCursor)) {
-      break;
+    if (!nextCursor || typeof nextCursor !== 'string') {
+      return { tools, status, ok: true };
+    }
+    if (seenCursors.has(nextCursor)) {
+      return {
+        tools,
+        status,
+        ok: false,
+        error: 'Server returned a repeated pagination cursor',
+      };
     }
     seenCursors.add(nextCursor);
     cursor = nextCursor;
   }
 
-  return { tools, status, ok: true };
+  return {
+    tools,
+    status,
+    ok: false,
+    error: `Tool list exceeded ${MAX_TOOL_LIST_PAGES} pages`,
+  };
 }
 
 function findDuplicateNames(items, key = 'name') {

@@ -140,7 +140,8 @@ function httpReason(status, text) {
 function computeExpiresAt(rawExpiresIn) {
   const parsed = Number(rawExpiresIn);
   const expiresIn = Number.isFinite(parsed) && parsed > 0 ? parsed : 3600;
-  return Date.now() + Math.max(60, expiresIn - 30) * 1000;
+  const skew = Math.min(30, Math.floor(expiresIn / 2));
+  return Date.now() + Math.max(0, expiresIn - skew) * 1000;
 }
 
 export async function discoverOAuthMetadata(
@@ -152,11 +153,14 @@ export async function discoverOAuthMetadata(
   const u = new URL(endpoint);
   const origin = u.origin;
 
+  const prmCandidates = [];
+  if (u.pathname && u.pathname !== '/') {
+    prmCandidates.push(`${origin}/.well-known/oauth-protected-resource${u.pathname}`);
+  }
+  prmCandidates.push(`${origin}/.well-known/oauth-protected-resource`);
+
   let protectedResource = null;
-  for (const candidate of [
-    `${origin}/.well-known/oauth-protected-resource${u.pathname}`,
-    `${origin}/.well-known/oauth-protected-resource`,
-  ]) {
+  for (const candidate of prmCandidates) {
     const res = await fetchWithTimeout(
       fetchImpl,
       candidate,
@@ -169,6 +173,8 @@ export async function discoverOAuthMetadata(
         protectedResource = data;
         break;
       }
+    } else {
+      res.body?.cancel?.().catch(() => {});
     }
   }
 
@@ -180,14 +186,24 @@ export async function discoverOAuthMetadata(
           '',
         )
       : origin;
+  const authIssuerUrl = new URL(authIssuer);
+  const authIssuerPath = authIssuerUrl.pathname.replace(/\/+$/, '');
   const authCandidates = [];
-  if (authIssuer === origin && u.pathname && u.pathname !== '/') {
-    authCandidates.push(`${authIssuer}/.well-known/oauth-authorization-server${u.pathname}`);
+  if (authIssuerPath) {
+    // RFC 8414 §3 inserts /.well-known/oauth-authorization-server before the issuer path.
+    authCandidates.push(
+      `${authIssuerUrl.origin}/.well-known/oauth-authorization-server${authIssuerPath}`,
+      `${authIssuer}/.well-known/openid-configuration`,
+    );
+  } else {
+    if (authIssuer === origin && u.pathname && u.pathname !== '/') {
+      authCandidates.push(`${authIssuer}/.well-known/oauth-authorization-server${u.pathname}`);
+    }
+    authCandidates.push(
+      `${authIssuer}/.well-known/oauth-authorization-server`,
+      `${authIssuer}/.well-known/openid-configuration`,
+    );
   }
-  authCandidates.push(
-    `${authIssuer}/.well-known/oauth-authorization-server`,
-    `${authIssuer}/.well-known/openid-configuration`,
-  );
 
   let authServer = null;
   for (const candidate of authCandidates) {
@@ -200,9 +216,20 @@ export async function discoverOAuthMetadata(
     if (res.ok) {
       const data = await readJsonOrNull(res);
       if (data?.authorization_endpoint && data?.token_endpoint) {
+        if (
+          typeof data.issuer === 'string' &&
+          data.issuer.trim() &&
+          data.issuer.replace(/\/+$/, '') !== authIssuer
+        ) {
+          throw new Error(
+            `OAuth authorization server issuer mismatch: expected ${authIssuer}, got ${data.issuer}`,
+          );
+        }
         authServer = data;
         break;
       }
+    } else {
+      res.body?.cancel?.().catch(() => {});
     }
   }
 

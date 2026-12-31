@@ -199,4 +199,74 @@ describe('MIT dev-only conformance suite (zero runtime deps preserved)', () => {
       await new Promise((resolve) => server.close(resolve));
     }
   });
+
+  it('interoperates with a stateful @modelcontextprotocol/sdk server via Mcp-Session-Id', async () => {
+    const { StdioHttpBridge } = await import('../src/bridge.js');
+    const { runDoctor } = await import('../src/doctor.js');
+    const { randomUUID } = await import('node:crypto');
+    const transports = new Map();
+
+    const server = http.createServer(async (req, res) => {
+      if (req.url !== '/api/mcp' || req.method !== 'POST') {
+        res.statusCode = 404;
+        res.end('not found');
+        return;
+      }
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const parsedBody = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const sid = req.headers['mcp-session-id'];
+      let transport = sid ? transports.get(sid) : undefined;
+      if (!transport) {
+        const mcp = new McpServer({ name: 'stateful-fixture', version: '1.0.0' });
+        mcp.registerTool(
+          'echo_tool',
+          { description: 'Stateful echo tool' },
+          async () => ({ content: [{ type: 'text', text: 'stateful-ok' }] }),
+        );
+        transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: () => randomUUID(),
+          onsessioninitialized: (id) => transports.set(id, transport),
+        });
+        await mcp.connect(transport);
+      }
+      await transport.handleRequest(req, res, parsedBody);
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const mcpUrl = `http://127.0.0.1:${server.address().port}/api/mcp`;
+
+    try {
+      const outputs = [];
+      const bridge = new StdioHttpBridge({
+        mcpUrl,
+        token: 'test-token',
+        onOutput: (line) => outputs.push(JSON.parse(line)),
+        logger: () => {},
+      });
+      await bridge.sendRequest(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-11-25',
+            capabilities: {},
+            clientInfo: { name: 'bridge-test', version: '1.0.0' },
+          },
+        }),
+      );
+      await bridge.sendRequest(
+        JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'echo_tool', arguments: {} } }),
+      );
+      assert.equal(outputs[0]?.result?.serverInfo?.name, 'stateful-fixture');
+      assert.equal(outputs[1]?.result?.content?.[0]?.text, 'stateful-ok');
+
+      const report = await runDoctor({ mcpUrl, token: 'test-token' });
+      assert.equal(report.checks.find((c) => c.name === 'Authenticated initialize').ok, true);
+      assert.equal(report.checks.find((c) => c.name === 'Authenticated tools/list').ok, true);
+    } finally {
+      for (const t of transports.values()) await t.close();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 });

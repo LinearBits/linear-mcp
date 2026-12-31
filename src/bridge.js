@@ -14,6 +14,7 @@ import {
   consumeSseStream,
   dispatchMcpRequest,
   formatHttpErrorMessage,
+  isInitializeRequest,
   parseSseEvents,
 } from './streamableHttp.js';
 
@@ -48,6 +49,7 @@ export class StdioHttpBridge {
     this.onOutput = onOutput;
     this.logger = logger;
     this.protocolVersion = '';
+    this.sessionId = '';
     this.cachedAuth = null;
     this.authPromise = null;
     this.refreshPromise = null;
@@ -87,6 +89,26 @@ export class StdioHttpBridge {
       }
       if (this.refreshPromise) {
         return this.refreshPromise;
+      }
+      // Adopt a sibling process's already-rotated token before waiting on an in-flight lookup.
+      const preStored = getStoredAuth(this.mcpUrl, this.configDir);
+      if (failedToken && this.isFreshAuth(preStored) && preStored.accessToken !== failedToken) {
+        this.authGeneration += 1;
+        return this.cacheRecord(preStored);
+      }
+      // Wait for an in-flight non-forced lookup so single-use refresh tokens are not spent twice.
+      if (this.authPromise) {
+        await this.authPromise;
+        if (
+          failedToken &&
+          this.isFreshAuth(this.cachedAuth) &&
+          this.cachedAuth.token !== failedToken
+        ) {
+          return this.cachedAuth.token;
+        }
+        if (this.refreshPromise) {
+          return this.refreshPromise;
+        }
       }
       this.authGeneration += 1;
       this.refreshPromise = (async () => {
@@ -191,6 +213,7 @@ export class StdioHttpBridge {
       token,
       parsedReq,
       protocolVersion: this.protocolVersion,
+      sessionId: this.sessionId,
     });
   }
 
@@ -263,6 +286,11 @@ export class StdioHttpBridge {
         if (res.status !== 401) this.relayErrorBody(errText, awaiting);
         failAwaiting(message);
         return;
+      }
+
+      if (isInitializeRequest(parsed)) {
+        const sid = res.headers.get('mcp-session-id');
+        this.sessionId = sid ? sid.trim() : '';
       }
 
       const contentType = String(res.headers.get('content-type') || '').toLowerCase();
@@ -342,11 +370,20 @@ export class StdioHttpBridge {
       this.logger('[linearbits-mcp] dropped a server payload that is not JSON');
       return;
     }
+    if (payload === null || typeof payload !== 'object') {
+      this.logger('[linearbits-mcp] dropped a server payload that is not a JSON object or array');
+      return;
+    }
+    const initIds = new Set(
+      (Array.isArray(req) ? req : [req])
+        .filter((msg) => msg?.method === 'initialize' && msg.id !== undefined)
+        .map((msg) => msg.id),
+    );
     for (const msg of Array.isArray(payload) ? payload : [payload]) {
       if (msg?.method === undefined) awaiting.delete(msg?.id);
-    }
-    if (req?.method === 'initialize' && payload?.result?.protocolVersion) {
-      this.protocolVersion = String(payload.result.protocolVersion);
+      if (initIds.has(msg?.id) && msg?.result?.protocolVersion) {
+        this.protocolVersion = String(msg.result.protocolVersion);
+      }
     }
     this.onOutput(JSON.stringify(payload));
   }

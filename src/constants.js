@@ -38,6 +38,9 @@ export function normalizeMcpUrl(raw) {
   if (!URL.canParse(value)) {
     throw new Error(`Invalid MCP URL "${value}". Use a full address such as ${DEFAULT_MCP_URL}`);
   }
+  if (value.includes('#')) {
+    throw new Error(`The MCP URL must not contain "#": ${value}`);
+  }
   const parsed = new URL(value);
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new Error(`Unsupported MCP URL scheme: ${parsed.protocol}`);
@@ -45,10 +48,8 @@ export function normalizeMcpUrl(raw) {
   if (parsed.username || parsed.password) {
     throw new Error('The MCP URL must not contain a user name or password. Use --token instead.');
   }
-  if (parsed.hash) {
-    throw new Error(`The MCP URL must not contain "#": ${value}`);
-  }
-  return value.replace(/\/+$/, '');
+  parsed.pathname = parsed.pathname.replace(/\/+$/, '') || '/';
+  return parsed.pathname === '/' && !parsed.search ? parsed.origin : parsed.toString();
 }
 
 export function buildCursorDeeplink(mcpUrl = DEFAULT_MCP_URL) {

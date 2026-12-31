@@ -7,8 +7,10 @@ import { PassThrough } from 'node:stream';
 import { describe, it } from 'node:test';
 import { writeTokenStore } from '../src/auth.js';
 import { StdioHttpBridge, parseSseEvents } from '../src/bridge.js';
+import { normalizeMcpUrl } from '../src/constants.js';
 import { runDoctor } from '../src/doctor.js';
 import { timeoutFromEnv } from '../src/httpTimeout.js';
+import { redactLogText } from '../src/logger.js';
 
 describe('StdioHttpBridge and doctor', () => {
   it('parses SSE data frames into discrete JSON-RPC payloads across LF, CRLF, and mixed delimiters', () => {
@@ -510,6 +512,127 @@ describe('StdioHttpBridge and doctor', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('waits for an in-flight non-forced refresh before spending a single-use refresh_token again', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-double-refresh-'));
+    const mcpUrl = 'https://linearbits.com/api/mcp';
+    const tokenEndpoint = 'https://linearbits.com/api/oauth/token';
+    writeTokenStore(
+      {
+        [mcpUrl]: {
+          mcpUrl,
+          resource: mcpUrl,
+          clientId: 'lbc_single',
+          tokenEndpoint,
+          accessToken: 'lbj_expired_0',
+          refreshToken: 'lbr_single_1',
+          scope: 'learn:read',
+          expiresAt: Date.now() - 1_000,
+        },
+      },
+      tmpDir,
+    );
+    let refreshCalls = 0;
+    const validRefresh = new Set(['lbr_single_1']);
+    try {
+      const bridge = new StdioHttpBridge({
+        mcpUrl,
+        configDir: tmpDir,
+        interactive: false,
+        logger: () => {},
+        fetchImpl: async (url, init = {}) => {
+          assert.equal(String(url), tokenEndpoint);
+          refreshCalls += 1;
+          const rt = new URLSearchParams(init.body).get('refresh_token');
+          await new Promise((r) => setTimeout(r, 30));
+          if (!validRefresh.has(rt)) {
+            return Response.json({ error: 'invalid_grant' }, { status: 400 });
+          }
+          validRefresh.delete(rt);
+          validRefresh.add('lbr_single_2');
+          return Response.json({
+            access_token: 'lbj_rotated_2',
+            refresh_token: 'lbr_single_2',
+            expires_in: 3600,
+          });
+        },
+      });
+      const [t1, t2] = await Promise.all([
+        bridge.ensureToken({ forceRefresh: false }),
+        bridge.ensureToken({ forceRefresh: true, failedToken: 'lbj_old_401' }),
+      ]);
+      assert.equal(refreshCalls, 1, 'must not double-spend single-use refresh_token');
+      assert.equal(t1, 'lbj_rotated_2');
+      assert.equal(t2, 'lbj_rotated_2');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('captures and forwards Mcp-Session-Id, handles batch initialize, and drops non-object JSON replies', async () => {
+    const seen = [];
+    const outputs = [];
+    const logs = [];
+    const bridge = new StdioHttpBridge({
+      mcpUrl: 'https://linearbits.com/api/mcp',
+      token: 'pat',
+      timeoutMs: 200,
+      onOutput: (line) => outputs.push(JSON.parse(line)),
+      logger: (msg) => logs.push(msg),
+      fetchImpl: async (_url, init) => {
+        seen.push(init.headers);
+        const body = JSON.parse(init.body);
+        if (Array.isArray(body)) {
+          return new Response(
+            JSON.stringify([
+              {
+                jsonrpc: '2.0',
+                id: 1,
+                result: { protocolVersion: '2025-11-25', serverInfo: { name: 'lb', version: '1' } },
+              },
+            ]),
+            {
+              status: 200,
+              headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': 'sess-abc' },
+            },
+          );
+        }
+        if (body.id === 2) {
+          return Response.json({ jsonrpc: '2.0', id: 2, result: { ok: true } });
+        }
+        if (body.id === 3) {
+          return new Response('null', {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: body.id,
+            result: { protocolVersion: '2025-06-18', serverInfo: { name: 'lb', version: '1' } },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    });
+    await bridge.sendRequest(
+      JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }]),
+    );
+    await bridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }));
+    await bridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/list' }));
+    await bridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'initialize' }));
+    await bridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'tools/list' }));
+
+    assert.equal(seen[0]['Mcp-Session-Id'], undefined);
+    assert.equal(seen[1]['Mcp-Session-Id'], 'sess-abc');
+    assert.equal(seen[1]['MCP-Protocol-Version'], '2025-11-25');
+    assert.equal(seen[3]['Mcp-Session-Id'], undefined, 're-initialize must not send stale session');
+    assert.equal(seen[4]['Mcp-Session-Id'], undefined, 'session resets when new initialize omits it');
+    assert.equal(seen[4]['MCP-Protocol-Version'], '2025-06-18');
+    assert.equal(outputs.find((o) => o.id === 3)?.error?.code, -32000);
+    assert.ok(logs.some((l) => l.includes('not a JSON object or array')));
+  });
 });
 
 function bridgeReturning(makeResponse, options = {}) {
@@ -1009,5 +1132,104 @@ describe('doctor', () => {
     const initCheck = report.checks.find((c) => c.name === 'Authenticated initialize');
     assert.equal(initCheck.ok, false);
     assert.equal(initCheck.summary, 'HTTP 429: Rate limit exceeded for token.');
+  });
+
+  it('sends Accept for JSON+SSE, parses SSE replies, forwards Mcp-Session-Id, and fails on pagination loops', async () => {
+    const seen = [];
+    const report = await runDoctor({
+      mcpUrl: 'https://example.test/',
+      token: 'pat_ok',
+      fetchImpl: async (url, init = {}) => {
+        const u = String(url);
+        if (init.method === 'OPTIONS') {
+          return new Response(null, {
+            status: 204,
+            headers: {
+              'Access-Control-Allow-Origin': 'https://claude.ai',
+              'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+            },
+          });
+        }
+        if (u === 'https://example.test/.well-known/oauth-protected-resource') {
+          return Response.json({
+            resource: 'https://example.test',
+            authorization_servers: ['https://example.test'],
+          });
+        }
+        if (u.includes('oauth-authorization-server') || u.includes('openid-configuration')) {
+          return Response.json({
+            issuer: 'https://example.test',
+            authorization_endpoint: 'https://example.test/connect',
+          });
+        }
+        if (u.endsWith('/server-card.json')) {
+          return Response.json({ name: 'com.linearbits/linearbits', version: '2.2.0', tools: [] });
+        }
+        if (!init.headers?.Authorization) {
+          return new Response('', {
+            status: 401,
+            headers: {
+              'WWW-Authenticate':
+                'Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource"',
+            },
+          });
+        }
+        seen.push(init.headers);
+        assert.match(init.headers.Accept, /application\/json/);
+        assert.match(init.headers.Accept, /text\/event-stream/);
+        const rpc = JSON.parse(init.body);
+        if (rpc.method === 'initialize') {
+          return new Response(
+            `event: message\ndata: ${JSON.stringify({
+              jsonrpc: '2.0',
+              id: rpc.id,
+              result: {
+                protocolVersion: '2025-11-25',
+                serverInfo: { name: 'linearbits', version: '2.2.0' },
+              },
+            })}\n\n`,
+            {
+              status: 200,
+              headers: { 'Content-Type': 'text/event-stream', 'Mcp-Session-Id': 'doc-sess-1' },
+            },
+          );
+        }
+        assert.equal(init.headers['Mcp-Session-Id'], 'doc-sess-1');
+        return new Response(
+          `event: message\ndata: ${JSON.stringify({
+            jsonrpc: '2.0',
+            id: rpc.id,
+            result: { tools: [{ name: `t_${rpc.id}` }], nextCursor: 'loop' },
+          })}\n\n`,
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        );
+      },
+    });
+    assert.equal(seen.length, 3);
+    assert.equal(report.checks.find((c) => c.name === 'OAuth Protected Resource').ok, true);
+    assert.equal(report.checks.find((c) => c.name === 'Authenticated initialize').ok, true);
+    const toolsCheck = report.checks.find((c) => c.name === 'Authenticated tools/list');
+    assert.equal(toolsCheck.ok, false);
+    assert.match(toolsCheck.summary, /repeated pagination cursor/);
+  });
+
+  it('canonicalizes MCP URLs and redacts LinearBits MCP tokens and OAuth query secrets', () => {
+    assert.equal(
+      normalizeMcpUrl('https://LinearBits.COM:443/api/mcp/'),
+      'https://linearbits.com/api/mcp',
+    );
+    assert.equal(normalizeMcpUrl('https://linearbits.com/'), 'https://linearbits.com');
+    assert.equal(
+      normalizeMcpUrl('https://linearbits.com/api/mcp/?x=1'),
+      'https://linearbits.com/api/mcp?x=1',
+    );
+    assert.throws(() => normalizeMcpUrl('https://linearbits.com/api/mcp#'), /must not contain "#"/);
+
+    const redacted = redactLogText(
+      'pat=lb_pat_secret123 acc=lbj_abc ref=lbr_xyz code=lbo_123 https://x.test/cb?code=c1&refresh_token=r2&client_secret=s3',
+    );
+    for (const secret of ['lb_pat_secret123', 'lbj_abc', 'lbr_xyz', 'lbo_123', '=c1', '=r2', '=s3']) {
+      assert.ok(!redacted.includes(secret), `leaked ${secret} in ${redacted}`);
+    }
   });
 });

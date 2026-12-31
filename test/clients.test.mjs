@@ -153,7 +153,9 @@ describe('Codex TOML section', () => {
     for (const before of [
       'mcp_servers = { linearbits = { url = "https://old.example" } }\n',
       'mcp_servers.linearbits.url = "https://old.example"\n',
+      '"mcp_servers".linearbits.url = "https://old.example"\n',
       '[mcp_servers]\nlinearbits = { url = "https://old.example" }\n',
+      '["mcp_servers"]\nlinearbits = { url = "https://old.example" }\n',
     ]) {
       assert.throws(() => upsertTomlServerSection(before, section), /inline.*not changed/);
       assert.throws(() => removeTomlServerSection(before), /inline/);
@@ -164,6 +166,49 @@ describe('Codex TOML section', () => {
         section,
       ),
     );
+  });
+
+  it('replaces quoted root tables and preserves multi-line nested arrays without corrupting TOML', () => {
+    const quoted = '["mcp_servers".linearbits]\nurl = "https://old.example/mcp"\n';
+    assert.equal(upsertTomlServerSection(quoted, section), `${section}\n`);
+
+    const nested = [
+      '[mcp_servers.linearbits]',
+      'url = "https://old.example/mcp"',
+      'args = [',
+      '  ["--flag", "value"],',
+      ']',
+      '',
+      '[mcp_servers.other]',
+      'url = "https://other.example/mcp"',
+      '',
+    ].join('\n');
+    const updated = upsertTomlServerSection(nested, section);
+    assert.equal(
+      updated,
+      `${section}\n\n[mcp_servers.other]\nurl = "https://other.example/mcp"\n`,
+    );
+    const removed = removeTomlServerSection(nested);
+    assert.equal(removed.found, true);
+    assert.equal(removed.text, '[mcp_servers.other]\nurl = "https://other.example/mcp"\n');
+  });
+
+  it('refuses to overwrite a non-object rootKey value in an existing JSON config', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-badroot-'));
+    try {
+      const opts = { platform: 'darwin', home, env: {}, targets: ['cursor'] };
+      const cursorDef = getClientDefinitions(opts).find((d) => d.id === 'cursor');
+      fs.mkdirSync(path.dirname(cursorDef.configPath), { recursive: true });
+      fs.writeFileSync(cursorDef.configPath, JSON.stringify({ mcpServers: ['broken'] }));
+      const [res] = installClients(opts);
+      assert.equal(res.updated, false);
+      assert.match(res.error, /Expected JSON object for "mcpServers".*not changed/);
+      assert.deepEqual(JSON.parse(fs.readFileSync(cursorDef.configPath, 'utf8')), {
+        mcpServers: ['broken'],
+      });
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 
