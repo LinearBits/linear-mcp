@@ -47,30 +47,52 @@ export function buildMcpRequestHeaders({ token, parsedReq, protocolVersion = '' 
   return headers;
 }
 
-/**
- * Parse a text/event-stream body into discrete JSON-RPC payloads.
- */
+function eventStreamParser(onPayload) {
+  let line = '';
+  let data = [];
+  let endedWithCR = false;
+
+  function finishEvent() {
+    const payload = data.join('\n').trim();
+    data = [];
+    if (payload) onPayload(payload);
+  }
+
+  function finishLine() {
+    if (line === '') finishEvent();
+    else if (line.startsWith('data:')) data.push(line.slice(line[5] === ' ' ? 6 : 5));
+    else if (line === 'data') data.push('');
+    line = '';
+  }
+
+  return {
+    write(text) {
+      if (!text) return;
+      // A CR is already a line ending. An LF in the next chunk may complete that same ending.
+      const start = endedWithCR && text.startsWith('\n') ? 1 : 0;
+      endedWithCR = text.endsWith('\r');
+      const endings = /\r\n|\r|\n/g;
+      endings.lastIndex = start;
+      let from = start;
+      for (let match; (match = endings.exec(text));) {
+        line += text.slice(from, match.index);
+        finishLine();
+        from = endings.lastIndex;
+      }
+      line += text.slice(from);
+    },
+    finish() {
+      if (line) finishLine();
+      finishEvent();
+    },
+  };
+}
+
 export function parseSseEvents(rawText) {
   const events = [];
-  let dataLines = [];
-  for (const line of String(rawText).split(/\r\n|\r|\n/)) {
-    if (line === '') {
-      if (dataLines.length > 0) {
-        const joined = dataLines.join('\n').trim();
-        dataLines = [];
-        if (joined) events.push(joined);
-      }
-      continue;
-    }
-    if (line.startsWith(':')) continue;
-    if (line.startsWith('data:')) {
-      dataLines.push(line.startsWith('data: ') ? line.slice(6) : line.slice(5));
-    }
-  }
-  if (dataLines.length > 0) {
-    const joined = dataLines.join('\n').trim();
-    if (joined) events.push(joined);
-  }
+  const parser = eventStreamParser((payload) => events.push(payload));
+  parser.write(String(rawText));
+  parser.finish();
   return events;
 }
 
@@ -160,44 +182,25 @@ export async function consumeSseStream({
   if (res.body && typeof res.body.getReader === 'function') {
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
-    let buffer = '';
-    let carryCr = false;
-    const appendDecoded = (decoded, flush = false) => {
-      let text = (carryCr ? '\r' : '') + decoded;
-      carryCr = false;
-      if (!flush && text.endsWith('\r')) {
-        carryCr = true;
-        text = text.slice(0, -1);
-      }
-      buffer += text.replace(/\r\n|\r/g, '\n');
-    };
+    const parser = eventStreamParser(onPayload);
     try {
       while (true) {
         const { value, done } = await raceTimeout(reader.read());
         if (done) break;
         touchTimeout();
-        appendDecoded(decoder.decode(value, { stream: true }), false);
-        const boundary = buffer.lastIndexOf('\n\n');
-        if (boundary !== -1) {
-          const chunk = buffer.slice(0, boundary + 2);
-          buffer = buffer.slice(boundary + 2);
-          for (const payload of parseSseEvents(chunk)) {
-            onPayload(payload);
-          }
-          // The server may hold the stream open after its final response.
-          if (shouldStop()) {
-            reader.cancel().catch(() => {});
-            return true;
-          }
+        parser.write(decoder.decode(value, { stream: true }));
+        if (shouldStop()) {
+          reader.cancel().catch(() => {});
+          return true;
         }
       }
+      parser.write(decoder.decode());
+      parser.finish();
     } catch (streamErr) {
       reader.cancel?.().catch(() => {});
       throw streamErr;
-    }
-    appendDecoded(decoder.decode(), true);
-    for (const payload of parseSseEvents(buffer)) {
-      onPayload(payload);
+    } finally {
+      reader.releaseLock?.();
     }
     return false;
   }

@@ -77,19 +77,17 @@ describe('StdioHttpBridge and doctor', () => {
     assert.equal(outputs.length, 1, 'first CRLF event flushed incrementally before stream close');
     assert.equal(outputs[0].params.note, 'launch 🚀');
 
-    // Event 2: split `\r\n\r` | `\n`, also exceeding total 80ms timeout across healthy active chunks!
-    const ev2 = 'event: message\r\ndata: {"jsonrpc":"2.0","id":42,"result":{"ok":true}}\r\n\r\n';
+    // A single line ending leaves the event incomplete. The next CR dispatches it.
+    const ev2 = 'event: message\r\ndata: {"jsonrpc":"2.0","id":42,"result":{"ok":true}}\r\n\r';
     const ev2Bytes = enc.encode(ev2);
-    streamController.enqueue(ev2Bytes.subarray(0, ev2Bytes.length - 1)); // ends with `\r\n\r`
+    streamController.enqueue(ev2Bytes.subarray(0, -1));
     await new Promise((r) => setTimeout(r, 35));
     assert.equal(outputs.length, 1);
 
-    streamController.enqueue(ev2Bytes.subarray(ev2Bytes.length - 1)); // final `\n`
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(outputs.length, 2, 'second CRLF event flushed incrementally before stream close');
-    assert.equal(outputs[1].id, 42);
-
+    streamController.enqueue(ev2Bytes.subarray(-1));
     await reqDone;
+    assert.equal(outputs.length, 2);
+    assert.equal(outputs[1].id, 42);
     assert.equal(outputs.length, 2);
   });
 
@@ -559,6 +557,16 @@ describe('every stdio request gets exactly one reply', () => {
           SSE,
         ),
     );
+    await bridge.sendRequest(REQUEST);
+    assert.deepEqual(lines.map(JSON.parse), [{ jsonrpc: '2.0', id: 7, result: {} }]);
+  });
+
+  it('delivers a CR-terminated response while the stream is still open', async () => {
+    const { bridge, lines } = bridgeReturning(() => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {"jsonrpc":"2.0","id":7,"result":{}}\r\r'));
+      },
+    }), SSE));
     await bridge.sendRequest(REQUEST);
     assert.deepEqual(lines.map(JSON.parse), [{ jsonrpc: '2.0', id: 7, result: {} }]);
   });
