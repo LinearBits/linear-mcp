@@ -82,6 +82,9 @@ describe('linearbits-mcp CLI', () => {
     const stray = runCliExpectFail(['login', 'https://lb.example/api/mcp']);
     assert.equal(stray.status, 1);
     assert.match(stray.stderr, /pass --url https:\/\/lb\.example\/api\/mcp/);
+    const strayServe = runCliExpectFail(['serve', 'https://lb.example/api/mcp']);
+    assert.equal(strayServe.status, 1);
+    assert.match(strayServe.stderr, /pass --url https:\/\/lb\.example\/api\/mcp/);
     assert.match(runCliExpectFail(['status', 'now']).stderr, /does not take the argument "now"/);
     assert.match(
       runCliExpectFail(['status', '--url', 'https://me:secret@lb.example/mcp']).stderr,
@@ -248,6 +251,13 @@ describe('linearbits-mcp CLI', () => {
 
       const uninstallOut = runCli(['uninstall', 'claude-desktop', 'cursor'], { env });
       assert.match(uninstallOut, /Removed from Cursor/);
+
+      const multiClient = runCli(
+        ['install', '--client', 'cursor', '--client', 'vscode', '--dry-run'],
+        { env },
+      );
+      assert.match(multiClient, /Would configure Cursor/);
+      assert.match(multiClient, /Would configure VS Code/);
     } finally {
       fs.rmSync(fakeHome, { recursive: true, force: true });
     }

@@ -368,6 +368,74 @@ describe('OAuth 2.1 PKCE + DCR client flow', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('keeps short-lived token TTLs below expires_in instead of clamping up to 60s', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-auth-short-ttl-'));
+    const mcpUrl = 'https://linearbits.com/api/mcp';
+    try {
+      const before = Date.now();
+      const refreshed = await refreshAccessToken({
+        mcpUrl,
+        record: {
+          clientId: 'c1',
+          refreshToken: 'r1',
+          tokenEndpoint: 'https://linearbits.com/api/oauth/token',
+        },
+        configDir: tmpDir,
+        fetchImpl: async () => Response.json({ access_token: 'short_tok', expires_in: 30 }),
+      });
+      const ttlMs = refreshed.expiresAt - before;
+      assert.ok(ttlMs > 10_000 && ttlMs < 20_000, `expected ~15s effective TTL, got ${ttlMs}ms`);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('uses RFC 8414 path-inserted discovery, omits root PRM trailing slash, and rejects issuer mismatches', async () => {
+    const seen = [];
+    const meta = await discoverOAuthMetadata('https://mcp.example.com/', async (url) => {
+      const u = String(url);
+      seen.push(u);
+      if (u === 'https://mcp.example.com/.well-known/oauth-protected-resource') {
+        return Response.json({
+          resource: 'https://mcp.example.com',
+          authorization_servers: ['https://auth.example.com/tenant1/'],
+        });
+      }
+      if (u === 'https://auth.example.com/.well-known/oauth-authorization-server/tenant1') {
+        return Response.json({
+          issuer: 'https://auth.example.com/tenant1',
+          authorization_endpoint: 'https://auth.example.com/tenant1/authorize',
+          token_endpoint: 'https://auth.example.com/tenant1/token',
+        });
+      }
+      return new Response('', { status: 404 });
+    });
+    assert.deepEqual(seen, [
+      'https://mcp.example.com/.well-known/oauth-protected-resource',
+      'https://auth.example.com/.well-known/oauth-authorization-server/tenant1',
+    ]);
+    assert.equal(meta.authServer.token_endpoint, 'https://auth.example.com/tenant1/token');
+
+    await assert.rejects(
+      () =>
+        discoverOAuthMetadata('https://mcp.example.com/api/mcp', async (url) => {
+          const u = String(url);
+          if (u.includes('oauth-protected-resource')) {
+            return Response.json({
+              resource: 'https://mcp.example.com/api/mcp',
+              authorization_servers: ['https://auth.example.com/tenant1'],
+            });
+          }
+          return Response.json({
+            issuer: 'https://evil.example.com/tenant1',
+            authorization_endpoint: 'https://auth.example.com/tenant1/authorize',
+            token_endpoint: 'https://auth.example.com/tenant1/token',
+          });
+        }),
+      /issuer mismatch/i,
+    );
+  });
 });
 
 function storedRecord(overrides = {}) {

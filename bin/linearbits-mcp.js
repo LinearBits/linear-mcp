@@ -17,7 +17,7 @@ import { runDoctor } from '../src/doctor.js';
 
 const BIN_PATH = fileURLToPath(import.meta.url);
 const VALUE_FLAGS = new Set(['url', 'token', 'scopes', 'client', 'config-dir']);
-const NO_ARGUMENT_COMMANDS = new Set(['login', 'logout', 'status', 'doctor', 'deeplinks']);
+const NO_ARGUMENT_COMMANDS = new Set(['serve', 'login', 'logout', 'status', 'doctor', 'deeplinks']);
 const BOOL_FLAGS = new Set(['all', 'dry-run', 'json', 'local', 'local-only', 'help', 'version']);
 
 function parseArgs(argv) {
@@ -33,15 +33,21 @@ function parseArgs(argv) {
       const eq = item.indexOf('=');
       const name = eq !== -1 ? item.slice(2, eq) : item.slice(2);
       if (VALUE_FLAGS.has(name)) {
+        let value;
         if (eq !== -1) {
-          flags[name] = item.slice(eq + 1);
+          value = item.slice(eq + 1);
         } else {
           const next = argv[i + 1];
           if (next === undefined || next.startsWith('-')) {
             throw new Error(`Option --${name} requires a value`);
           }
-          flags[name] = next;
+          value = next;
           i += 1;
+        }
+        if (name === 'client') {
+          flags.client = flags.client ? [...flags.client, value] : [value];
+        } else {
+          flags[name] = value;
         }
       } else if (BOOL_FLAGS.has(name)) {
         if (eq !== -1) {
@@ -73,14 +79,16 @@ function cliHint() {
 
 function parseClientTargets(args, flags) {
   const targets = args.slice(1);
-  if (typeof flags.client === 'string') {
-    const named = flags.client
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    // No name would mean "every detected client", which an empty shell variable must not trigger.
-    if (named.length === 0) throw new Error('Option --client requires at least one client name');
-    targets.push(...named);
+  if (Array.isArray(flags.client)) {
+    for (const raw of flags.client) {
+      const named = raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      // No name would mean "every detected client", which an empty shell variable must not trigger.
+      if (named.length === 0) throw new Error('Option --client requires at least one client name');
+      targets.push(...named);
+    }
   }
   return targets;
 }

@@ -25,7 +25,18 @@ function extractMcpTargetName(parsedReq) {
   }
 }
 
-export function buildMcpRequestHeaders({ token, parsedReq, protocolVersion = '' }) {
+export function isInitializeRequest(parsedReq) {
+  if (!parsedReq || typeof parsedReq !== 'object') return false;
+  const msgs = Array.isArray(parsedReq) ? parsedReq : [parsedReq];
+  return msgs.some((msg) => msg?.method === 'initialize');
+}
+
+export function buildMcpRequestHeaders({
+  token,
+  parsedReq,
+  protocolVersion = '',
+  sessionId = '',
+}) {
   const headers = {
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
@@ -36,6 +47,9 @@ export function buildMcpRequestHeaders({ token, parsedReq, protocolVersion = '' 
   const version = metaVersion || protocolVersion;
   if (version) {
     headers['MCP-Protocol-Version'] = version;
+  }
+  if (sessionId && !isInitializeRequest(parsedReq)) {
+    headers['Mcp-Session-Id'] = sessionId;
   }
   if (version === '2026-07-28' && parsedReq?.method) {
     headers['Mcp-Method'] = parsedReq.method;
