@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { extractSpecifiers, stripCommentsPreserveLines } from './vendor/moduleSpecifiers.mjs';
 import { FILE_SIZE_RATCHET, MAX_PRODUCTION_FILE_LINES } from './fileSizeRatchet.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -68,69 +69,6 @@ function getLayer(relPath) {
   return null;
 }
 
-/**
- * Remove JS comments while preserving line structure and quoted string contents.
- */
-function stripComments(source) {
-  let out = '';
-  let i = 0;
-  let state = 'code';
-  while (i < source.length) {
-    const ch = source[i];
-    const next = source[i + 1];
-    if (state === 'code') {
-      if (ch === '/' && next === '/') {
-        state = 'line-comment';
-        i += 2;
-        continue;
-      }
-      if (ch === '/' && next === '*') {
-        state = 'block-comment';
-        i += 2;
-        continue;
-      }
-      if (ch === "'" || ch === '"' || ch === '`') {
-        state = ch;
-        out += ch;
-        i += 1;
-        continue;
-      }
-      out += ch;
-      i += 1;
-    } else if (state === 'line-comment') {
-      if (ch === '\n') {
-        out += '\n';
-        state = 'code';
-      }
-      i += 1;
-    } else if (state === 'block-comment') {
-      if (ch === '\n') out += '\n';
-      if (ch === '*' && next === '/') {
-        state = 'code';
-        i += 2;
-        continue;
-      }
-      i += 1;
-    } else {
-      out += ch;
-      if (ch === '\\' && i + 1 < source.length) {
-        out += source[i + 1];
-        i += 2;
-        continue;
-      }
-      if (ch === state) {
-        state = 'code';
-      }
-      i += 1;
-    }
-  }
-  return out;
-}
-
-/**
- * Replace string and template literal contents with empty quotes so regex scans
- * never trigger on text inside string literals.
- */
 function maskStringLiterals(source) {
   let out = '';
   let i = 0;
@@ -158,23 +96,6 @@ function maskStringLiterals(source) {
     i += 1;
   }
   return out;
-}
-
-function extractRelativeSpecifiers(codeNoComments) {
-  const specifiers = new Set();
-  const patterns = [
-    /\b(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g,
-    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-  ];
-  for (const re of patterns) {
-    for (const match of codeNoComments.matchAll(re)) {
-      const spec = match[1];
-      if (spec.startsWith('./') || spec.startsWith('../')) {
-        specifiers.add(spec);
-      }
-    }
-  }
-  return [...specifiers];
 }
 
 function resolveImportTarget(fromAbs, spec) {
@@ -353,7 +274,7 @@ export function runArchChecks() {
     }
 
     const raw = fs.readFileSync(fileAbs, 'utf8');
-    const codeNoComments = stripComments(raw);
+    const codeNoComments = stripCommentsPreserveLines(raw);
     const codeNoStrings = maskStringLiterals(codeNoComments);
 
     if (/\bexport\s*\*\s*(?:as\s+[A-Za-z_$][\w$]*\s+)?from\b/.test(codeNoStrings)) {
@@ -361,7 +282,8 @@ export function runArchChecks() {
     }
 
     const deps = [];
-    for (const spec of extractRelativeSpecifiers(codeNoComments)) {
+    for (const spec of extractSpecifiers(raw)) {
+      if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
       const targetRel = resolveImportTarget(fileAbs, spec);
       if (!targetRel) {
         violations.push(`unresolved relative import in ${relPath}: ${spec}`);
