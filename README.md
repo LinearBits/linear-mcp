@@ -59,7 +59,7 @@ npx -y @linearbits/mcp install             # configure every detected client
 
 For a local checkout, run `node bin/linearbits-mcp.js` in place of `npx -y @linearbits/mcp`.
 
-Or name the clients you want (`claude-code`, `cursor`, `vscode`, `windsurf`, `codex`, `gemini-cli`, `antigravity`, `cline`, `roo-code`, `claude-desktop`, `zed`):
+Or name the clients you want (`claude-code`, `cursor`, `vscode`, `vscode-insiders`, `windsurf`, `codex`, `gemini-cli`, `antigravity`, `cline`, `roo-code`, `claude-desktop`, `zed`):
 
 ```bash
 npx -y @linearbits/mcp install cursor vscode claude-code
@@ -74,10 +74,10 @@ The installer changes only the `linearbits` entry in each file. Restart the clie
 1. On the web, open [ChatGPT Plugins](https://chatgpt.com/plugins), select **+**, then **Add custom MCP server**.
 2. Enter `LinearBits` as the name and `https://linearbits.com/api/mcp` as the server URL.
 3. Set authentication to **OAuth**, accept the risk warning and select **Create as a plugin**.
-4. Install the plugin, sign in to LinearBits and choose what it can access.
+4. Install the plugin, sign in to LinearBits and choose what it can access. Read scopes are pre-selected; tick `learn:write`, `workspace:write`, `erp:write`, and/or `jobs:write` on the approval page if you want ChatGPT to create or update records across your system.
 5. In a chat, type `@` and pick LinearBits.
 
-In a managed workspace, an admin may need to allow custom MCP servers first. See [OpenAI's guide](https://developers.openai.com/api/docs/guides/custom-mcp-server). The server includes the `search` and `fetch` tools for research.
+In a managed workspace, an admin may need to allow custom MCP servers first. See [OpenAI's guide](https://developers.openai.com/api/docs/guides/custom-mcp-server). The server advertises MCP tool annotations (`readOnlyHint` / `destructiveHint`) so ChatGPT asks for confirmation before write actions, and includes `search` and `fetch` for Deep Research. Run `npx -y @linearbits/mcp doctor` to verify CORS, OAuth 2.1, and ChatGPT plugin readiness against your endpoint.
 
 ### Claude Code
 
@@ -92,7 +92,7 @@ claude plugin install linearbits@linearbits
 
 ### Claude Desktop
 
-1. **Recommended:** Download [`linearbits.mcpb`](https://github.com/LinearBits/linear-mcp/releases/latest/download/linearbits.mcpb) and double-click it, or drag it into Claude Desktop → Settings → Extensions. Version 1.0.0 of this file can open an incomplete sign-in address on Windows. If sign-in fails there, enter a Personal Access Token in the extension's settings.
+1. **Recommended:** Download [`linearbits.mcpb`](https://github.com/LinearBits/linear-mcp/releases/latest/download/linearbits.mcpb) and double-click it, or drag it into Claude Desktop → Settings → Extensions.
 2. **Or** run `npx -y @linearbits/mcp install claude-desktop`, or add the bridge to `claude_desktop_config.json` manually:
 
 ```json
@@ -256,11 +256,11 @@ Run each command as `npx -y @linearbits/mcp <command>`, or as `node bin/linearbi
 | `serve` (default)       | Run the stdio ↔ Streamable HTTP bridge                                                                  | `--token`, `--config-dir`                              |
 | `install [client...]`   | Add LinearBits to detected or named clients                                                             | `--all`, `--client`, `--local`, `--dry-run`, `--token` |
 | `uninstall [client...]` | Remove the `linearbits` entry from client configs                                                       | `--all`, `--client`, `--dry-run`                       |
-| `login`                 | Sign in through your browser                                                                            | `--scopes`, `--config-dir`                             |
-| `logout`                | Revoke the server grant and delete stored sign-in                                                       | `--local-only`, `--config-dir`                         |
-| `status`                | Show the endpoint, token state, scopes and expiry                                                       | `--json`, `--token`, `--config-dir`                    |
-| `doctor`                | Check OAuth metadata, server card, CORS preflight and, if signed in, live `initialize` and `tools/list` | `--json`, `--token`, `--config-dir`                    |
-| `deeplinks`             | Print one-click install links for Cursor and VS Code                                                    |                                                        |
+| `login`                 | Sign in through your browser                                                                                             | `--scopes`, `--all-scopes`, `--config-dir`             |
+| `logout`                | Revoke the server grant and delete stored sign-in                                                                        | `--local-only`, `--config-dir`                         |
+| `status`                | Show the endpoint, token state, scopes and expiry                                                                        | `--json`, `--token`, `--config-dir`                    |
+| `doctor`                | Check OAuth metadata, server card, CORS preflight, ChatGPT/LLM plugin readiness, and live `initialize`/`tools/list`      | `--json`, `--token`, `--config-dir`                    |
+| `deeplinks`             | Print setup and one-click install links for ChatGPT, Claude, Cursor and VS Code                                          |                                                        |
 | `help`                  | Print usage                                                                                             |                                                        |
 
 Every command accepts `--url <endpoint>`. `--version` and `--help` work on their own. See the [CLI reference](docs/CLI.md) for each option and exit code.
@@ -272,7 +272,7 @@ Every command accepts `--url <endpoint>`. `--version` and `--help` work on their
 | `LINEARBITS_MCP_URL`        | `https://linearbits.com/api/mcp`             | Endpoint to use, for example on a self-hosted platform. `--url` wins                                            |
 | `LINEARBITS_MCP_TOKEN`      | none                                         | Personal Access Token. Skips the browser sign-in. `--token` wins                                                |
 | `LINEARBITS_MCP_CONFIG_DIR` | see [below](#where-files-are-stored)         | Folder for stored sign-ins. `--config-dir` wins                                                                 |
-| `LINEARBITS_MCP_TIMEOUT_MS` | `30000` for the bridge, `15000` for `doctor` | How long to wait for the server, in milliseconds. A value that is not a positive number is ignored. The released 1.0.0 `.mcpb` file has no limit and ignores this |
+| `LINEARBITS_MCP_TIMEOUT_MS` | `30000` for the bridge, `15000` for `doctor` | How long to wait for the server, in milliseconds. A value that is not a positive number is ignored |
 
 ## Where files are stored
 
@@ -299,9 +299,11 @@ If you pass `--token` or set `LINEARBITS_MCP_TOKEN` while running `install`, the
 
 Your assistant sees only the tools that match the scopes you approved and the products your account can use. The ERP tools need a verified email address. Resources (`linearbits://learn/...`, `linearbits://workspace/...`, `linearbits://erp/...`, `linearbits://jobs/...`) and argument completion follow the same scopes.
 
-The approval page starts with read permissions selected. Tick a write permission there to let the assistant make changes. The CLI asks for read permissions only, so name the write scope when you sign in with it, then tick it on the approval page:
+The approval page starts with read permissions selected. Tick a write permission there to let the assistant make changes. The CLI asks for read permissions only by default; pass `--all-scopes` (or `--scopes all`) for full read + write control, or name specific scopes, then tick them on the approval page:
 
 ```bash
+npx -y @linearbits/mcp login --all-scopes
+# Or request specific scopes:
 npx -y @linearbits/mcp login --scopes "learn:read learn:write workspace:read jobs:read erp:read"
 ```
 

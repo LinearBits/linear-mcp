@@ -10,7 +10,19 @@ export const DEFAULT_APP_URL = 'https://linearbits.com';
 export const DOCS_URL = 'https://linearbits.com/mcp';
 export const REPO_URL = 'https://github.com/LinearBits/linear-mcp';
 export const MCPB_DOWNLOAD_URL = `${REPO_URL}/releases/latest/download/linearbits.mcpb`;
+export const CHATGPT_PLUGINS_URL = 'https://chatgpt.com/plugins';
 export const DEFAULT_OAUTH_SCOPES = 'profile:read learn:read workspace:read jobs:read erp:read';
+export const ALL_OAUTH_SCOPES =
+  'profile:read learn:read learn:write workspace:read workspace:write jobs:read jobs:write erp:read erp:write';
+
+export function resolveScopePreset(raw) {
+  const value = String(raw ?? '').trim();
+  if (!value) return DEFAULT_OAUTH_SCOPES;
+  if (value.toLowerCase() === 'all' || value.toLowerCase() === 'read-write') {
+    return ALL_OAUTH_SCOPES;
+  }
+  return value;
+}
 export const SUPPORTED_PROTOCOL_VERSIONS = [
   '2026-07-28',
   '2025-11-25',
@@ -61,4 +73,13 @@ export function buildVSCodeDeeplink(mcpUrl = DEFAULT_MCP_URL, insiders = false) 
   const scheme = insiders ? 'vscode-insiders' : 'vscode';
   const payload = JSON.stringify({ name: 'linearbits', type: 'http', url: mcpUrl });
   return `${scheme}:mcp/install?${encodeURIComponent(payload)}`;
+}
+
+export function buildClaudeConnectorLink(mcpUrl = DEFAULT_MCP_URL) {
+  const params = new URLSearchParams({
+    modal: 'add-custom-connector',
+    connectorName: 'LinearBits',
+    connectorUrl: mcpUrl,
+  });
+  return `https://claude.ai/customize/connectors?${params.toString()}`;
 }

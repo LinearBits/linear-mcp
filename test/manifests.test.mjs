@@ -7,7 +7,14 @@ import { describe, it } from 'node:test';
 import { buildMcpbBundle } from '../scripts/build-mcpb.mjs';
 import { generateRegistryAuthProof } from '../scripts/setup-registry-auth.mjs';
 import { validateAllManifests } from '../scripts/validate-manifests.mjs';
-import { buildCursorDeeplink, buildVSCodeDeeplink } from '../src/constants.js';
+import {
+  ALL_OAUTH_SCOPES,
+  DEFAULT_OAUTH_SCOPES,
+  buildClaudeConnectorLink,
+  buildCursorDeeplink,
+  buildVSCodeDeeplink,
+  resolveScopePreset,
+} from '../src/constants.js';
 import { runDoctor } from '../src/doctor.js';
 
 describe('Ecosystem manifests, deeplinks, and .mcpb bundle', () => {
@@ -29,7 +36,7 @@ describe('Ecosystem manifests, deeplinks, and .mcpb bundle', () => {
     }
   });
 
-  it('generates valid Cursor and VS Code one-click deeplinks', () => {
+  it('generates valid Cursor, VS Code, and Claude one-click deeplinks and scope presets', () => {
     const cursor = buildCursorDeeplink('https://linearbits.com/api/mcp');
     const cursorUrl = new URL(cursor);
     assert.equal(cursorUrl.searchParams.get('name'), 'linearbits');
@@ -46,6 +53,16 @@ describe('Ecosystem manifests, deeplinks, and .mcpb bundle', () => {
       type: 'http',
       url: 'https://linearbits.com/api/mcp',
     });
+
+    const claude = new URL(buildClaudeConnectorLink('https://linearbits.com/api/mcp'));
+    assert.equal(claude.origin, 'https://claude.ai');
+    assert.equal(claude.searchParams.get('connectorName'), 'LinearBits');
+    assert.equal(claude.searchParams.get('connectorUrl'), 'https://linearbits.com/api/mcp');
+
+    assert.equal(resolveScopePreset(''), DEFAULT_OAUTH_SCOPES);
+    assert.equal(resolveScopePreset('all'), ALL_OAUTH_SCOPES);
+    assert.equal(resolveScopePreset('read-write'), ALL_OAUTH_SCOPES);
+    assert.equal(resolveScopePreset('learn:read erp:write'), 'learn:read erp:write');
   });
 
   it('builds a self-contained runnable .mcpb ZIP bundle with manifest, icon, and runtime', () => {

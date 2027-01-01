@@ -13,7 +13,7 @@ import {
 } from '../src/clients.js';
 
 describe('Universal LLM client config installer', () => {
-  it('installs non-destructively across all 11 supported clients (JSON & TOML)', () => {
+  it('installs non-destructively across all 12 supported clients (JSON & TOML)', () => {
     const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-mcp-home-'));
     try {
       // Seed pre-existing user entries in Cursor & Codex to ensure preservation.
@@ -29,7 +29,7 @@ describe('Universal LLM client config installer', () => {
       );
 
       const defs = getClientDefinitions({ platform: 'darwin', home: fakeHome, env: {} });
-      assert.equal(defs.length, 11);
+      assert.equal(defs.length, 12);
 
       const results = installClients({
         all: true,
@@ -37,7 +37,7 @@ describe('Universal LLM client config installer', () => {
         home: fakeHome,
         env: {},
       });
-      assert.equal(results.length, 11);
+      assert.equal(results.length, 12);
 
       // Cursor preserved existing server and added linearbits
       const cursorCfg = JSON.parse(
@@ -184,10 +184,7 @@ describe('Codex TOML section', () => {
       '',
     ].join('\n');
     const updated = upsertTomlServerSection(nested, section);
-    assert.equal(
-      updated,
-      `${section}\n\n[mcp_servers.other]\nurl = "https://other.example/mcp"\n`,
-    );
+    assert.equal(updated, `${section}\n\n[mcp_servers.other]\nurl = "https://other.example/mcp"\n`);
     const removed = removeTomlServerSection(nested);
     assert.equal(removed.found, true);
     assert.equal(removed.text, '[mcp_servers.other]\nurl = "https://other.example/mcp"\n');

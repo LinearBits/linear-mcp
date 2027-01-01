@@ -183,8 +183,7 @@ describe('OAuth 2.1 PKCE + DCR client flow', () => {
           tokenEndpoint: 'https://linearbits.com/token',
         },
         configDir: tmpDir,
-        fetchImpl: async () =>
-          Response.json({ access_token: 'a1', expires_in: -50 }),
+        fetchImpl: async () => Response.json({ access_token: 'a1', expires_in: -50 }),
       });
       assert.ok(refreshed.expiresAt > Date.now() + 3_000_000);
 
@@ -761,10 +760,7 @@ describe('logout and revocation', () => {
       () =>
         discoverOAuthMetadata(
           mcpUrl,
-          makeFetch(
-            { resource: mcpUrl, authorization_servers: ['http://evil.example.com'] },
-            {},
-          ),
+          makeFetch({ resource: mcpUrl, authorization_servers: ['http://evil.example.com'] }, {}),
         ),
       /insecure scheme http:/,
     );

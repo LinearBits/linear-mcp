@@ -16,6 +16,7 @@ import {
   formatHttpErrorMessage,
   isInitializeRequest,
   parseSseEvents,
+  terminateMcpSession,
 } from './streamableHttp.js';
 
 export { parseSseEvents };
@@ -274,6 +275,9 @@ export class StdioHttpBridge {
       }
 
       if (!res.ok) {
+        if (res.status === 404 && this.sessionId) {
+          this.sessionId = '';
+        }
         const errText = await raceTimeout(res.text());
         const message = formatHttpErrorMessage(res.status, errText, {
           retryAfter: res.headers.get('retry-after') || '',
@@ -388,6 +392,26 @@ export class StdioHttpBridge {
     this.onOutput(JSON.stringify(payload));
   }
 
+  async close() {
+    const sid = this.sessionId;
+    if (!sid) return false;
+    this.sessionId = '';
+    const token =
+      this.staticToken ||
+      (this.isFreshAuth(this.cachedAuth) ? this.cachedAuth.token : '') ||
+      getStoredAuth(this.mcpUrl, this.configDir)?.accessToken ||
+      '';
+    if (!token) return false;
+    return terminateMcpSession({
+      fetchImpl: this.fetchImpl,
+      mcpUrl: this.mcpUrl,
+      token,
+      sessionId: sid,
+      protocolVersion: this.protocolVersion,
+      timeoutMs: Math.min(this.timeoutMs > 0 ? this.timeoutMs : 5_000, 5_000),
+    });
+  }
+
   start(input = process.stdin) {
     const { protocol, hostname } = new URL(this.mcpUrl);
     if (protocol === 'http:' && !isLoopbackHost(hostname)) {
@@ -409,7 +433,9 @@ export class StdioHttpBridge {
     });
     return new Promise((resolve) => {
       rl.on('close', () => {
-        Promise.allSettled(pending).then(() => resolve());
+        Promise.allSettled(pending)
+          .then(() => this.close())
+          .finally(() => resolve());
       });
     });
   }

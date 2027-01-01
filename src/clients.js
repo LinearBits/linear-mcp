@@ -41,6 +41,7 @@ export function getClientDefinitions({
   const appConfigBase = platformConfigBase(platform, home, env);
   const claudeDesktopPath = path.join(appConfigBase, 'Claude', 'claude_desktop_config.json');
   const vscodePath = path.join(appConfigBase, 'Code', 'User', 'mcp.json');
+  const vscodeInsidersPath = path.join(appConfigBase, 'Code - Insiders', 'User', 'mcp.json');
   const zedPath = zedConfigPath(platform, home, env);
   // Both tools let the user move their whole configuration folder.
   const claudeCodeDir = env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
@@ -106,6 +107,19 @@ export function getClientDefinitions({
       format: 'json',
       configPath: vscodePath,
       detectDir: path.dirname(vscodePath),
+      rootKey: 'servers',
+      buildEntry: ({ mcpUrl, token }) => ({
+        type: 'http',
+        url: mcpUrl,
+        ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+      }),
+    },
+    {
+      id: 'vscode-insiders',
+      label: 'VS Code Insiders',
+      format: 'json',
+      configPath: vscodeInsidersPath,
+      detectDir: path.dirname(vscodeInsidersPath),
       rootKey: 'servers',
       buildEntry: ({ mcpUrl, token }) => ({
         type: 'http',
@@ -262,9 +276,7 @@ function scanTomlLine(line, open) {
     if (!close) return { openString: open, bracketDelta: 0 };
     rest = rest.slice(close[0].length);
   }
-  for (const { 0: token, index } of rest.matchAll(
-    /"""|'''|"(?:\\.|[^"\\])*"|'[^']*'|#|\[|\]/g,
-  )) {
+  for (const { 0: token, index } of rest.matchAll(/"""|'''|"(?:\\.|[^"\\])*"|'[^']*'|#|\[|\]/g)) {
     if (token === '#') return { openString: '', bracketDelta };
     if (token === '[') bracketDelta += 1;
     else if (token === ']') bracketDelta -= 1;

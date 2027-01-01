@@ -4,21 +4,35 @@ import { defaultConfigDir, getStoredAuth, loginWithOAuth, revokeStoredAuth } fro
 import { StdioHttpBridge } from '../src/bridge.js';
 import { getClientDefinitions, installClients, uninstallClients } from '../src/clients.js';
 import {
+  ALL_OAUTH_SCOPES,
+  CHATGPT_PLUGINS_URL,
   DEFAULT_MCP_URL,
   DEFAULT_OAUTH_SCOPES,
   DOCS_URL,
+  MCPB_DOWNLOAD_URL,
   PACKAGE_VERSION,
+  buildClaudeConnectorLink,
   buildCursorDeeplink,
   buildVSCodeDeeplink,
   envSetting,
   normalizeMcpUrl,
+  resolveScopePreset,
 } from '../src/constants.js';
 import { runDoctor } from '../src/doctor.js';
 
 const BIN_PATH = fileURLToPath(import.meta.url);
 const VALUE_FLAGS = new Set(['url', 'token', 'scopes', 'client', 'config-dir']);
 const NO_ARGUMENT_COMMANDS = new Set(['serve', 'login', 'logout', 'status', 'doctor', 'deeplinks']);
-const BOOL_FLAGS = new Set(['all', 'dry-run', 'json', 'local', 'local-only', 'help', 'version']);
+const BOOL_FLAGS = new Set([
+  'all',
+  'all-scopes',
+  'dry-run',
+  'json',
+  'local',
+  'local-only',
+  'help',
+  'version',
+]);
 
 function parseArgs(argv) {
   const args = [];
@@ -120,12 +134,14 @@ Usage:
   linearbits-mcp logout                Revoke on server and clear stored credentials
   linearbits-mcp status                Show stored OAuth / PAT credential status
   linearbits-mcp doctor                Verify discovery, OAuth, CORS, and live MCP calls
-  linearbits-mcp deeplinks             Print Cursor and VS Code one-click install URLs
+  linearbits-mcp deeplinks             Print ChatGPT, Claude, Cursor, and VS Code setup links
 
 Options:
   --url <endpoint>       MCP server URL (default: ${DEFAULT_MCP_URL})
   --token <pat>          Personal Access Token (or set LINEARBITS_MCP_TOKEN)
-  --scopes <scopes>      Space-separated OAuth scopes (default: "${DEFAULT_OAUTH_SCOPES}")
+  --scopes <scopes>      Space-separated OAuth scopes, or "all" for full read/write control
+                         (default: "${DEFAULT_OAUTH_SCOPES}")
+  --all-scopes           Request all read and write scopes during login (full system control)
   --config-dir <path>    Directory for tokens.json (or set LINEARBITS_MCP_CONFIG_DIR)
   --client <a,b>         Comma-separated client IDs for install / uninstall
   --all                  Target all supported client config paths
@@ -169,7 +185,8 @@ async function main() {
   if (flags['config-dir'] !== undefined && !String(flags['config-dir']).trim()) {
     throw new Error('Option --config-dir requires a non-empty path');
   }
-  const configDir = flags['config-dir'] !== undefined ? String(flags['config-dir']) : defaultConfigDir();
+  const configDir =
+    flags['config-dir'] !== undefined ? String(flags['config-dir']) : defaultConfigDir();
   const mcpUrl = command === 'uninstall' ? '' : normalizeMcpUrl(flags.url);
 
   switch (command) {
@@ -194,7 +211,11 @@ async function main() {
     }
 
     case 'login': {
-      const scopes = typeof flags.scopes === 'string' ? flags.scopes : DEFAULT_OAUTH_SCOPES;
+      const scopes = flags['all-scopes']
+        ? ALL_OAUTH_SCOPES
+        : resolveScopePreset(
+            typeof flags.scopes === 'string' ? flags.scopes : DEFAULT_OAUTH_SCOPES,
+          );
       const record = await loginWithOAuth({ mcpUrl, scopes, configDir });
       process.stdout.write(
         `Connected to ${record.mcpUrl}\nScopes: ${record.scope}\nClient ID: ${record.clientId}\n`,
@@ -360,7 +381,11 @@ async function main() {
 
     case 'deeplinks': {
       process.stdout.write(
-        `Cursor:          ${buildCursorDeeplink(mcpUrl)}\n` +
+        `Server URL:      ${mcpUrl}\n` +
+          `ChatGPT Plugins: ${CHATGPT_PLUGINS_URL}\n` +
+          `Claude.ai:       ${buildClaudeConnectorLink(mcpUrl)}\n` +
+          `Claude Desktop:  ${MCPB_DOWNLOAD_URL}\n` +
+          `Cursor:          ${buildCursorDeeplink(mcpUrl)}\n` +
           `VS Code:         ${buildVSCodeDeeplink(mcpUrl, false)}\n` +
           `VS Code Insiders:${buildVSCodeDeeplink(mcpUrl, true)}\n`,
       );

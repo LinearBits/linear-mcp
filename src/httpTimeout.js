@@ -106,7 +106,13 @@ export async function readJsonOrNull(res) {
 }
 
 function sanitizeErrorSnippet(raw) {
-  const cleaned = String(raw || '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  let out = '';
+  for (const ch of String(raw || '')) {
+    const code = ch.codePointAt(0);
+    const isControl = code <= 0x1f || (code >= 0x7f && code <= 0x9f);
+    out += isControl ? ' ' : ch;
+  }
+  const cleaned = out.replace(/\s+/g, ' ').trim();
   const points = Array.from(cleaned);
   return points.length > 200 ? points.slice(0, 200).join('') : cleaned;
 }
@@ -116,7 +122,13 @@ export function describeErrorBody(errText) {
   const text = String(errText || '').trim();
   if (!text) return '';
   try {
-    const { error, error_description: description, detail, message, title } = JSON.parse(text) ?? {};
+    const {
+      error,
+      error_description: description,
+      detail,
+      message,
+      title,
+    } = JSON.parse(text) ?? {};
     for (const reason of [error?.message, description, detail, error, message, title]) {
       if (typeof reason === 'string' && reason.trim()) return sanitizeErrorSnippet(reason);
     }

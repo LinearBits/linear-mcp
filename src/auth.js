@@ -279,11 +279,7 @@ export async function refreshAccessToken({
     return null;
   }
   const endpoint = normalizeMcpUrl(mcpUrl);
-  const tokenEndpoint = validateOAuthEndpointUrl(
-    record.tokenEndpoint,
-    endpoint,
-    'token_endpoint',
-  );
+  const tokenEndpoint = validateOAuthEndpointUrl(record.tokenEndpoint, endpoint, 'token_endpoint');
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: record.refreshToken,

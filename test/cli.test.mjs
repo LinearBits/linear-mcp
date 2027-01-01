@@ -48,14 +48,24 @@ function runCliExpectFail(args, { env = {} } = {}) {
 }
 
 describe('linearbits-mcp CLI', () => {
-  it('prints version and help accurately', () => {
+  it('prints version, help, and multi-LLM deeplinks accurately', () => {
     assert.equal(runCli(['--version']).trim(), PACKAGE_VERSION);
     const help = runCli(['--help']);
     assert.match(help, /uninstall/);
     assert.match(help, /--local/);
     assert.match(help, /--local-only/);
+    assert.match(help, /--all-scopes/);
     assert.match(help, /--config-dir/);
     assert.match(help, /--client/);
+    assert.match(help, /vscode-insiders/);
+
+    const links = runCli(['deeplinks']);
+    assert.match(links, /ChatGPT Plugins:\s+https:\/\/chatgpt\.com\/plugins/);
+    assert.match(links, /Claude\.ai:\s+https:\/\/claude\.ai\/customize\/connectors\?/);
+    assert.match(links, /Claude Desktop:\s+https:\/\/github\.com\/LinearBits\/linear-mcp/);
+    assert.match(links, /Cursor:\s+cursor:\/\//);
+    assert.match(links, /VS Code:\s+vscode:mcp\/install\?/);
+    assert.match(links, /VS Code Insiders:vscode-insiders:mcp\/install\?/);
   });
 
   it('rejects unknown options and missing flag values', () => {
