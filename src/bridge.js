@@ -275,6 +275,9 @@ export class StdioHttpBridge {
       }
 
       if (!res.ok) {
+        if (res.status === 401) {
+          this.cachedAuth = null;
+        }
         if (res.status === 404 && this.sessionId) {
           this.sessionId = '';
         }

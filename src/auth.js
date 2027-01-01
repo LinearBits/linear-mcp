@@ -371,6 +371,8 @@ export async function loginWithOAuth({
           body: JSON.stringify({
             client_name: clientName,
             redirect_uris: [redirectUri],
+            grant_types: ['authorization_code', 'refresh_token'],
+            response_types: ['code'],
             token_endpoint_auth_method: 'none',
           }),
         },

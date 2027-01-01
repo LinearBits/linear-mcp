@@ -206,7 +206,17 @@ async function main() {
         token,
         configDir,
       });
+      let closing = false;
+      const onSignal = () => {
+        if (closing) return;
+        closing = true;
+        bridge.close().finally(() => process.exit(0));
+      };
+      process.once('SIGINT', onSignal);
+      process.once('SIGTERM', onSignal);
       await bridge.start(process.stdin);
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
       return;
     }
 

@@ -135,7 +135,8 @@ export async function runDoctor({
       .filter(Boolean);
     const originOk = allowOrigin === '*' || allowOrigin === testOrigin;
     const headersOk =
-      allowedHeaderList.includes('*') || allowedHeaderList.includes('authorization');
+      allowedHeaderList.includes('*') ||
+      (allowedHeaderList.includes('authorization') && allowedHeaderList.includes('content-type'));
     const ok = (res.status === 200 || res.status === 204) && originOk && headersOk;
     return {
       origin: testOrigin,
@@ -388,6 +389,17 @@ function parseRpcResponseText(res, text, requestId) {
   }
 }
 
+function doctorRpcHeaders(token, protocolVersion = '', sessionId = '') {
+  return {
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+    Authorization: `Bearer ${token}`,
+    'User-Agent': `linearbits-mcp/${PACKAGE_VERSION}`,
+    ...(protocolVersion ? { 'MCP-Protocol-Version': protocolVersion } : {}),
+    ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
+  };
+}
+
 async function fetchAllTools({
   endpoint,
   token,
@@ -409,14 +421,7 @@ async function fetchAllTools({
       endpoint,
       {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json, text/event-stream',
-          Authorization: `Bearer ${token}`,
-          'User-Agent': `linearbits-mcp/${PACKAGE_VERSION}`,
-          ...(protocolVersion ? { 'MCP-Protocol-Version': protocolVersion } : {}),
-          ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
-        },
+        headers: doctorRpcHeaders(token, protocolVersion, sessionId),
         body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method: 'tools/list', params }),
       },
       timeoutMs,
@@ -541,14 +546,7 @@ async function probeAuthenticatedList({
       endpoint,
       {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json, text/event-stream',
-          Authorization: `Bearer ${token}`,
-          'User-Agent': `linearbits-mcp/${PACKAGE_VERSION}`,
-          ...(protocolVersion ? { 'MCP-Protocol-Version': protocolVersion } : {}),
-          ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
-        },
+        headers: doctorRpcHeaders(token, protocolVersion, sessionId),
         body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params: {} }),
       },
       timeoutMs,
