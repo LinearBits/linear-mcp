@@ -113,9 +113,17 @@ function retryAfterHint(retryAfter) {
 
 export function formatHttpErrorMessage(status, errText, { retryAfter = '', hint = '' } = {}) {
   const reason = describeErrorBody(errText);
-  const isJson = /^\s*\{/.test(errText);
+  let isJsonObject = false;
+  try {
+    const parsed = JSON.parse(String(errText || ''));
+    isJsonObject = Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
+  } catch {
+    isJsonObject = false;
+  }
   const message =
-    reason && isJson ? reason : `LinearBits MCP HTTP ${status}${reason ? `: ${reason}` : ''}`;
+    reason && isJsonObject && status < 500
+      ? reason
+      : `LinearBits MCP HTTP ${status}${reason ? `: ${reason}` : ''}`;
   const advice = `${retryAfterHint(retryAfter)}${hint ? ` ${hint}` : ''}`;
   return advice ? `${message.replace(/\.$/, '')}.${advice}` : message;
 }

@@ -54,6 +54,8 @@ export async function startOAuthCallbackServer({ state, timeoutMs }) {
     resolveCode = resolve;
     rejectCode = reject;
   });
+  // Prevent unhandled rejection crashes if timeout or callback fires before caller awaits.
+  codePromise.catch(() => {});
 
   const server = http.createServer((req, res) => {
     res.setHeader('Connection', 'close');

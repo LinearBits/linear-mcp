@@ -107,8 +107,10 @@ function parseClientTargets(args, flags) {
   return targets;
 }
 
+const MAX_DATE_MS = 8.64e15;
+
 function formatExpiry({ expiresAt, refreshToken } = {}) {
-  if (!Number.isFinite(expiresAt) || expiresAt <= 0) return '';
+  if (!Number.isFinite(expiresAt) || expiresAt <= 0 || Math.abs(expiresAt) > MAX_DATE_MS) return '';
   const ms = expiresAt - Date.now();
   if (ms <= 0) {
     return refreshToken
@@ -210,7 +212,7 @@ async function main() {
       const onSignal = () => {
         if (closing) return;
         closing = true;
-        bridge.close().finally(() => process.exit(0));
+        bridge.close().catch(() => {}).finally(() => process.exit(0));
       };
       process.once('SIGINT', onSignal);
       process.once('SIGTERM', onSignal);
@@ -265,7 +267,9 @@ async function main() {
         oauthConnected: Boolean(stored?.accessToken),
         scopes: stored?.scope || null,
         expiresAt:
-          Number.isFinite(stored?.expiresAt) && stored.expiresAt > 0
+          Number.isFinite(stored?.expiresAt) &&
+          stored.expiresAt > 0 &&
+          Math.abs(stored.expiresAt) <= MAX_DATE_MS
             ? new Date(stored.expiresAt).toISOString()
             : null,
       };

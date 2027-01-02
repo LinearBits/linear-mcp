@@ -399,11 +399,18 @@ export class StdioHttpBridge {
     const sid = this.sessionId;
     if (!sid) return false;
     this.sessionId = '';
+    let storedToken = '';
+    if (!this.staticToken && !this.isFreshAuth(this.cachedAuth)) {
+      try {
+        storedToken = getStoredAuth(this.mcpUrl, this.configDir)?.accessToken || '';
+      } catch {
+        storedToken = '';
+      }
+    }
     const token =
       this.staticToken ||
       (this.isFreshAuth(this.cachedAuth) ? this.cachedAuth.token : '') ||
-      getStoredAuth(this.mcpUrl, this.configDir)?.accessToken ||
-      '';
+      storedToken;
     if (!token) return false;
     return terminateMcpSession({
       fetchImpl: this.fetchImpl,
@@ -438,6 +445,7 @@ export class StdioHttpBridge {
       rl.on('close', () => {
         Promise.allSettled(pending)
           .then(() => this.close())
+          .catch(() => {})
           .finally(() => resolve());
       });
     });

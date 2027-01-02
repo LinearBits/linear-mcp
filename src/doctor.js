@@ -39,23 +39,24 @@ export async function runDoctor({
       } catch {
         // Non-JSON response
       }
-      const dupIssues = name === 'MCP Server Card' && data ? cardDuplicateIssues(data) : [];
+      const isObject = data !== null && typeof data === 'object' && !Array.isArray(data);
+      const dupIssues = name === 'MCP Server Card' && isObject ? cardDuplicateIssues(data) : [];
       return {
         check: {
           name,
           url,
-          ok: res.ok && data !== null && dupIssues.length === 0,
+          ok: res.ok && isObject && dupIssues.length === 0,
           status: res.status,
           cors: res.headers.get('access-control-allow-origin') || '',
           summary: !res.ok
             ? `HTTP ${res.status}`
-            : !data
+            : !isObject
               ? `HTTP ${res.status}, but the answer is not JSON`
               : dupIssues.length > 0
                 ? `${summarizeProbe(name, data)} — ${dupIssues.join('; ')}`
                 : summarizeProbe(name, data),
         },
-        data,
+        data: isObject ? data : null,
       };
     } catch (err) {
       return {
@@ -188,7 +189,9 @@ export async function runDoctor({
     probeCors(),
   ]);
 
-  const rawAdvertisedAuth = prm.data?.authorization_servers?.[0];
+  const rawAdvertisedAuth = Array.isArray(prm.data?.authorization_servers)
+    ? prm.data.authorization_servers[0]
+    : undefined;
   const rawIssuer = asm.data?.issuer;
   const advertisedAuth =
     typeof rawAdvertisedAuth === 'string' ? rawAdvertisedAuth.replace(/\/+$/, '') : '';

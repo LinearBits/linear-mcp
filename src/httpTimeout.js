@@ -122,15 +122,21 @@ export function describeErrorBody(errText) {
   const text = String(errText || '').trim();
   if (!text) return '';
   try {
-    const {
-      error,
-      error_description: description,
-      detail,
-      message,
-      title,
-    } = JSON.parse(text) ?? {};
-    for (const reason of [error?.message, description, detail, error, message, title]) {
-      if (typeof reason === 'string' && reason.trim()) return sanitizeErrorSnippet(reason);
+    const parsed = JSON.parse(text);
+    if (typeof parsed === 'string' && parsed.trim()) {
+      return sanitizeErrorSnippet(parsed);
+    }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const {
+        error,
+        error_description: description,
+        detail,
+        message,
+        title,
+      } = parsed;
+      for (const reason of [error?.message, description, detail, error, message, title]) {
+        if (typeof reason === 'string' && reason.trim()) return sanitizeErrorSnippet(reason);
+      }
     }
     return '';
   } catch {

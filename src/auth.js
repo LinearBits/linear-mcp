@@ -178,7 +178,9 @@ export async function discoverOAuthMetadata(
     }
   }
 
-  const rawIssuer = protectedResource?.authorization_servers?.[0];
+  const rawIssuer = Array.isArray(protectedResource?.authorization_servers)
+    ? protectedResource.authorization_servers[0]
+    : undefined;
   const authIssuer =
     typeof rawIssuer === 'string' && rawIssuer.trim()
       ? validateOAuthEndpointUrl(rawIssuer, endpoint, 'authorization_servers[0]').replace(
