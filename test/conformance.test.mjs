@@ -133,11 +133,9 @@ describe('MIT dev-only conformance suite (zero runtime deps preserved)', () => {
 
   it('interoperates cleanly over Streamable HTTP with the official @modelcontextprotocol/sdk server', async () => {
     const mcp = new McpServer({ name: 'conformance-fixture', version: '1.0.0' });
-    mcp.registerTool(
-      'ping_tool',
-      { description: 'Conformance ping tool' },
-      async () => ({ content: [{ type: 'text', text: 'pong' }] }),
-    );
+    mcp.registerTool('ping_tool', { description: 'Conformance ping tool' }, async () => ({
+      content: [{ type: 'text', text: 'pong' }],
+    }));
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     });
@@ -219,11 +217,9 @@ describe('MIT dev-only conformance suite (zero runtime deps preserved)', () => {
       let transport = sid ? transports.get(sid) : undefined;
       if (!transport) {
         const mcp = new McpServer({ name: 'stateful-fixture', version: '1.0.0' });
-        mcp.registerTool(
-          'echo_tool',
-          { description: 'Stateful echo tool' },
-          async () => ({ content: [{ type: 'text', text: 'stateful-ok' }] }),
-        );
+        mcp.registerTool('echo_tool', { description: 'Stateful echo tool' }, async () => ({
+          content: [{ type: 'text', text: 'stateful-ok' }],
+        }));
         transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
           onsessioninitialized: (id) => transports.set(id, transport),
@@ -256,7 +252,12 @@ describe('MIT dev-only conformance suite (zero runtime deps preserved)', () => {
         }),
       );
       await bridge.sendRequest(
-        JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'echo_tool', arguments: {} } }),
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name: 'echo_tool', arguments: {} },
+        }),
       );
       assert.equal(outputs[0]?.result?.serverInfo?.name, 'stateful-fixture');
       assert.equal(outputs[1]?.result?.content?.[0]?.text, 'stateful-ok');

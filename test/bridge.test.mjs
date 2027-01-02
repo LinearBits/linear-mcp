@@ -124,6 +124,9 @@ describe('StdioHttpBridge and doctor', () => {
             issuer: origin,
             authorization_endpoint: `${origin}/connect`,
             token_endpoint: `${origin}/api/oauth/token`,
+            registration_endpoint: `${origin}/api/oauth/register`,
+            code_challenge_methods_supported: ['S256'],
+            client_id_metadata_document_supported: true,
           }),
         );
         return;
@@ -133,8 +136,11 @@ describe('StdioHttpBridge and doctor', () => {
         res.end(
           JSON.stringify({
             name: 'com.linearbits/linearbits',
-            version: '2.2.0',
-            tools: [{ name: 'search' }],
+            version: '2.3.0',
+            tools: [
+              { name: 'search', annotations: { readOnlyHint: true } },
+              { name: 'fetch', annotations: { readOnlyHint: true } },
+            ],
             resources: [],
           }),
         );
@@ -628,10 +634,60 @@ describe('StdioHttpBridge and doctor', () => {
     assert.equal(seen[1]['Mcp-Session-Id'], 'sess-abc');
     assert.equal(seen[1]['MCP-Protocol-Version'], '2025-11-25');
     assert.equal(seen[3]['Mcp-Session-Id'], undefined, 're-initialize must not send stale session');
-    assert.equal(seen[4]['Mcp-Session-Id'], undefined, 'session resets when new initialize omits it');
+    assert.equal(
+      seen[4]['Mcp-Session-Id'],
+      undefined,
+      'session resets when new initialize omits it',
+    );
     assert.equal(seen[4]['MCP-Protocol-Version'], '2025-06-18');
     assert.equal(outputs.find((o) => o.id === 3)?.error?.code, -32000);
     assert.ok(logs.some((l) => l.includes('not a JSON object or array')));
+  });
+
+  it('clears stale Mcp-Session-Id on 404 and sends DELETE on close', async () => {
+    const calls = [];
+    const bridge = new StdioHttpBridge({
+      mcpUrl: 'https://linearbits.com/api/mcp',
+      token: 'pat',
+      onOutput: () => {},
+      logger: () => {},
+      fetchImpl: async (_url, init) => {
+        calls.push({ method: init.method, headers: init.headers });
+        if (init.method === 'DELETE') {
+          return new Response(null, { status: 204 });
+        }
+        const rpc = JSON.parse(init.body);
+        if (rpc.method === 'initialize') {
+          return Response.json(
+            {
+              jsonrpc: '2.0',
+              id: rpc.id,
+              result: { protocolVersion: '2025-11-25', serverInfo: { name: 'lb', version: '1' } },
+            },
+            { headers: { 'Mcp-Session-Id': 'sess-live' } },
+          );
+        }
+        if (rpc.id === 2) {
+          return new Response(JSON.stringify({ error: 'session expired' }), { status: 404 });
+        }
+        return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { ok: true } });
+      },
+    });
+
+    await bridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }));
+    assert.equal(bridge.sessionId, 'sess-live');
+    await bridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }));
+    assert.equal(bridge.sessionId, '', '404 must clear stale sessionId');
+
+    await bridge.sendRequest(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'initialize' }));
+    assert.equal(bridge.sessionId, 'sess-live');
+    const closed = await bridge.close();
+    assert.equal(closed, true);
+    assert.equal(bridge.sessionId, '');
+    const del = calls.find((c) => c.method === 'DELETE');
+    assert.ok(del, 'close() must send DELETE for active Mcp-Session-Id');
+    assert.equal(del.headers['Mcp-Session-Id'], 'sess-live');
+    assert.equal(del.headers.Authorization, 'Bearer pat');
   });
 });
 
@@ -685,11 +741,19 @@ describe('every stdio request gets exactly one reply', () => {
   });
 
   it('delivers a CR-terminated response while the stream is still open', async () => {
-    const { bridge, lines } = bridgeReturning(() => new Response(new ReadableStream({
-      start(controller) {
-        controller.enqueue(new TextEncoder().encode('data: {"jsonrpc":"2.0","id":7,"result":{}}\r\r'));
-      },
-    }), SSE));
+    const { bridge, lines } = bridgeReturning(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                new TextEncoder().encode('data: {"jsonrpc":"2.0","id":7,"result":{}}\r\r'),
+              );
+            },
+          }),
+          SSE,
+        ),
+    );
     await bridge.sendRequest(REQUEST);
     assert.deepEqual(lines.map(JSON.parse), [{ jsonrpc: '2.0', id: 7, result: {} }]);
   });
@@ -805,6 +869,28 @@ describe('settings from the environment', () => {
 });
 
 describe('stdio framing', () => {
+  it('bounds a single input burst, keeps dispatch concurrent and drains before closing', async () => {
+    const { bridge } = bridgeReturning(() => Response.json({}));
+    const input = new PassThrough();
+    const completed = new Set();
+    let active = 0;
+    let peak = 0;
+    let closedAt;
+    bridge.sendRequest = async (line) => {
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setImmediate(resolve));
+      completed.add(JSON.parse(line).id);
+      active--;
+    };
+    bridge.close = async () => { closedAt = completed.size; };
+    const done = bridge.start(input);
+    input.end(Array.from({ length: 1024 }, (_, id) => JSON.stringify({ id })).join('\n'));
+    await done;
+    assert.equal(peak, 32);
+    assert.equal(closedAt, 1024);
+    assert.equal(active, 0);
+  });
+
   it('rejects malformed input without stopping the bridge', async () => {
     const { bridge, lines } = bridgeReturning(() =>
       Response.json({ jsonrpc: '2.0', id: 7, result: {} }),
@@ -896,7 +982,7 @@ describe('doctor', () => {
           return new Response(null, {
             status: 204,
             headers: {
-              'Access-Control-Allow-Origin': 'https://claude.ai',
+              'Access-Control-Allow-Origin': init.headers?.Origin || '*',
               'Access-Control-Allow-Headers': 'Authorization, Content-Type',
             },
           });
@@ -912,13 +998,19 @@ describe('doctor', () => {
           return Response.json({
             issuer: 'https://example.test',
             authorization_endpoint: 'https://example.test/connect',
+            registration_endpoint: 'https://example.test/api/oauth/register',
+            code_challenge_methods_supported: ['S256'],
+            client_id_metadata_document_supported: true,
           });
         }
         if (u.endsWith('/server-card.json')) {
           return Response.json({
             name: 'com.linearbits/linearbits',
-            version: '2.2.0',
-            tools: [{ name: 'a' }],
+            version: '2.3.0',
+            tools: [
+              { name: 'search', annotations: { readOnlyHint: true } },
+              { name: 'fetch', annotations: { readOnlyHint: true } },
+            ],
             resources: [{ uri: 'r://1' }],
             prompts: [{ name: 'p1' }],
           });
@@ -939,8 +1031,23 @@ describe('doctor', () => {
             id: rpc.id,
             result: {
               protocolVersion: '2025-11-25',
-              serverInfo: { name: 'linearbits', version: '2.2.0' },
+              capabilities: { tools: {}, resources: {}, prompts: {} },
+              serverInfo: { name: 'linearbits', version: '2.3.0' },
             },
+          });
+        }
+        if (rpc.method === 'resources/list') {
+          return Response.json({
+            jsonrpc: '2.0',
+            id: rpc.id,
+            result: { resources: [{ uri: 'r://1' }] },
+          });
+        }
+        if (rpc.method === 'prompts/list') {
+          return Response.json({
+            jsonrpc: '2.0',
+            id: rpc.id,
+            result: { prompts: [{ name: 'p1' }] },
           });
         }
         toolListCalls += 1;
@@ -964,6 +1071,15 @@ describe('doctor', () => {
       report.checks.find((c) => c.name === 'Authenticated tools/list').summary,
       /^2 tool\(s\) available/,
     );
+    assert.match(
+      report.checks.find((c) => c.name === 'Authenticated resources/list').summary,
+      /^1 resources available/,
+    );
+    assert.match(
+      report.checks.find((c) => c.name === 'Authenticated prompts/list').summary,
+      /^1 prompts available/,
+    );
+    assert.equal(report.checks.find((c) => c.name === 'ChatGPT & LLM Plugin Readiness').ok, true);
     assert.match(report.checks.find((c) => c.name === 'MCP Server Card').summary, /1 prompts/);
 
     let failedListCalls = 0;
@@ -1228,7 +1344,15 @@ describe('doctor', () => {
     const redacted = redactLogText(
       'pat=lb_pat_secret123 acc=lbj_abc ref=lbr_xyz code=lbo_123 https://x.test/cb?code=c1&refresh_token=r2&client_secret=s3',
     );
-    for (const secret of ['lb_pat_secret123', 'lbj_abc', 'lbr_xyz', 'lbo_123', '=c1', '=r2', '=s3']) {
+    for (const secret of [
+      'lb_pat_secret123',
+      'lbj_abc',
+      'lbr_xyz',
+      'lbo_123',
+      '=c1',
+      '=r2',
+      '=s3',
+    ]) {
       assert.ok(!redacted.includes(secret), `leaked ${secret} in ${redacted}`);
     }
   });

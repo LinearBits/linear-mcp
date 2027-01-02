@@ -31,12 +31,7 @@ export function isInitializeRequest(parsedReq) {
   return msgs.some((msg) => msg?.method === 'initialize');
 }
 
-export function buildMcpRequestHeaders({
-  token,
-  parsedReq,
-  protocolVersion = '',
-  sessionId = '',
-}) {
+export function buildMcpRequestHeaders({ token, parsedReq, protocolVersion = '', sessionId = '' }) {
   const headers = {
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
@@ -118,20 +113,22 @@ function retryAfterHint(retryAfter) {
 
 export function formatHttpErrorMessage(status, errText, { retryAfter = '', hint = '' } = {}) {
   const reason = describeErrorBody(errText);
-  const isJson = /^\s*\{/.test(errText);
+  let isJsonObject = false;
+  try {
+    const parsed = JSON.parse(String(errText || ''));
+    isJsonObject = Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
+  } catch {
+    isJsonObject = false;
+  }
   const message =
-    reason && isJson ? reason : `LinearBits MCP HTTP ${status}${reason ? `: ${reason}` : ''}`;
+    reason && isJsonObject && status < 500
+      ? reason
+      : `LinearBits MCP HTTP ${status}${reason ? `: ${reason}` : ''}`;
   const advice = `${retryAfterHint(retryAfter)}${hint ? ` ${hint}` : ''}`;
   return advice ? `${message.replace(/\.$/, '')}.${advice}` : message;
 }
 
-export async function dispatchMcpRequest({
-  fetchImpl,
-  mcpUrl,
-  headers,
-  body,
-  timeoutMs,
-}) {
+export async function dispatchMcpRequest({ fetchImpl, mcpUrl, headers, body, timeoutMs }) {
   const ms = Number(timeoutMs);
   if (!(ms > 0)) {
     let res;
@@ -186,13 +183,7 @@ export async function dispatchMcpRequest({
   }
 }
 
-export async function consumeSseStream({
-  res,
-  raceTimeout,
-  touchTimeout,
-  onPayload,
-  shouldStop,
-}) {
+export async function consumeSseStream({ res, raceTimeout, touchTimeout, onPayload, shouldStop }) {
   if (res.body && typeof res.body.getReader === 'function') {
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -223,4 +214,38 @@ export async function consumeSseStream({
     onPayload(payload);
   }
   return false;
+}
+
+export async function terminateMcpSession({
+  fetchImpl,
+  mcpUrl,
+  token,
+  sessionId,
+  protocolVersion = '',
+  timeoutMs = 5_000,
+}) {
+  if (!sessionId || !token) return false;
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'Mcp-Session-Id': sessionId,
+    'User-Agent': `linearbits-mcp/${PACKAGE_VERSION}`,
+  };
+  if (protocolVersion) {
+    headers['MCP-Protocol-Version'] = protocolVersion;
+  }
+  const controller = new AbortController();
+  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetchImpl(mcpUrl, {
+      method: 'DELETE',
+      headers,
+      signal: controller.signal,
+    });
+    res.body?.cancel?.().catch(() => {});
+    return res.ok || res.status === 404 || res.status === 405;
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }

@@ -16,12 +16,14 @@ import {
   formatHttpErrorMessage,
   isInitializeRequest,
   parseSseEvents,
+  terminateMcpSession,
 } from './streamableHttp.js';
 
 export { parseSseEvents };
 
 export const DEFAULT_BRIDGE_TIMEOUT_MS = 30_000;
 export const DEFAULT_EXPIRY_SKEW_MS = 5_000;
+const MAX_IN_FLIGHT = 32;
 
 export class StdioHttpBridge {
   constructor({
@@ -274,6 +276,12 @@ export class StdioHttpBridge {
       }
 
       if (!res.ok) {
+        if (res.status === 401) {
+          this.cachedAuth = null;
+        }
+        if (res.status === 404 && this.sessionId) {
+          this.sessionId = '';
+        }
         const errText = await raceTimeout(res.text());
         const message = formatHttpErrorMessage(res.status, errText, {
           retryAfter: res.headers.get('retry-after') || '',
@@ -388,7 +396,34 @@ export class StdioHttpBridge {
     this.onOutput(JSON.stringify(payload));
   }
 
-  start(input = process.stdin) {
+  async close() {
+    const sid = this.sessionId;
+    if (!sid) return false;
+    this.sessionId = '';
+    let storedToken = '';
+    if (!this.staticToken && !this.isFreshAuth(this.cachedAuth)) {
+      try {
+        storedToken = getStoredAuth(this.mcpUrl, this.configDir)?.accessToken || '';
+      } catch {
+        storedToken = '';
+      }
+    }
+    const token =
+      this.staticToken ||
+      (this.isFreshAuth(this.cachedAuth) ? this.cachedAuth.token : '') ||
+      storedToken;
+    if (!token) return false;
+    return terminateMcpSession({
+      fetchImpl: this.fetchImpl,
+      mcpUrl: this.mcpUrl,
+      token,
+      sessionId: sid,
+      protocolVersion: this.protocolVersion,
+      timeoutMs: Math.min(this.timeoutMs > 0 ? this.timeoutMs : 5_000, 5_000),
+    });
+  }
+
+  async start(input = process.stdin) {
     const { protocol, hostname } = new URL(this.mcpUrl);
     if (protocol === 'http:' && !isLoopbackHost(hostname)) {
       this.logger(
@@ -397,20 +432,28 @@ export class StdioHttpBridge {
     }
     const rl = readline.createInterface({ input, crlfDelay: Infinity });
     const pending = new Set();
-    rl.on('line', (line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      const task = this.sendRequest(trimmed)
-        .catch((err) => {
-          this.logger(`[linearbits-mcp] ${err instanceof Error ? err.message : err}`);
-        })
-        .finally(() => pending.delete(task));
-      pending.add(task);
-    });
-    return new Promise((resolve) => {
-      rl.on('close', () => {
-        Promise.allSettled(pending).then(() => resolve());
-      });
-    });
+    let resume;
+    try {
+      for await (const line of rl) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const task = this.sendRequest(trimmed)
+          .catch((err) => {
+            this.logger(`[linearbits-mcp] ${err instanceof Error ? err.message : err}`);
+          })
+          .finally(() => {
+            pending.delete(task);
+            resume?.();
+            resume = undefined;
+          });
+        pending.add(task);
+        if (pending.size === MAX_IN_FLIGHT) {
+          await new Promise((resolve) => { resume = resolve; });
+        }
+      }
+    } finally {
+      await Promise.allSettled(pending);
+      await this.close();
+    }
   }
 }

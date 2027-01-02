@@ -178,7 +178,9 @@ export async function discoverOAuthMetadata(
     }
   }
 
-  const rawIssuer = protectedResource?.authorization_servers?.[0];
+  const rawIssuer = Array.isArray(protectedResource?.authorization_servers)
+    ? protectedResource.authorization_servers[0]
+    : undefined;
   const authIssuer =
     typeof rawIssuer === 'string' && rawIssuer.trim()
       ? validateOAuthEndpointUrl(rawIssuer, endpoint, 'authorization_servers[0]').replace(
@@ -279,11 +281,7 @@ export async function refreshAccessToken({
     return null;
   }
   const endpoint = normalizeMcpUrl(mcpUrl);
-  const tokenEndpoint = validateOAuthEndpointUrl(
-    record.tokenEndpoint,
-    endpoint,
-    'token_endpoint',
-  );
+  const tokenEndpoint = validateOAuthEndpointUrl(record.tokenEndpoint, endpoint, 'token_endpoint');
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: record.refreshToken,
@@ -375,6 +373,8 @@ export async function loginWithOAuth({
           body: JSON.stringify({
             client_name: clientName,
             redirect_uris: [redirectUri],
+            grant_types: ['authorization_code', 'refresh_token'],
+            response_types: ['code'],
             token_endpoint_auth_method: 'none',
           }),
         },

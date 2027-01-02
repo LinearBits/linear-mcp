@@ -57,6 +57,8 @@ describe('OAuth 2.1 PKCE + DCR client flow', () => {
         let body = '';
         for await (const chunk of req) body += chunk;
         const parsed = JSON.parse(body);
+        assert.deepEqual(parsed.grant_types, ['authorization_code', 'refresh_token']);
+        assert.deepEqual(parsed.response_types, ['code']);
         res.writeHead(201, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
@@ -120,6 +122,7 @@ describe('OAuth 2.1 PKCE + DCR client flow', () => {
       const { verifier, challenge } = createPkcePair();
       assert.ok(verifier.length >= 43 && challenge.length >= 43);
 
+      let callbackHeaders = null;
       const record = await loginWithOAuth({
         mcpUrl,
         scopes: 'learn:read workspace:read',
@@ -136,9 +139,15 @@ describe('OAuth 2.1 PKCE + DCR client flow', () => {
           const cb = new URL(redirectUri);
           cb.searchParams.set('code', code);
           cb.searchParams.set('state', state);
-          void fetch(cb.toString());
+          void fetch(cb.toString()).then((r) => {
+            callbackHeaders = r.headers;
+          });
         },
       });
+
+      assert.equal(callbackHeaders?.get('cache-control'), 'no-store');
+      assert.equal(callbackHeaders?.get('x-content-type-options'), 'nosniff');
+      assert.equal(callbackHeaders?.get('referrer-policy'), 'no-referrer');
 
       assert.equal(record.accessToken, 'lbj_access_1');
       assert.equal(record.refreshToken, 'lbr_1');
@@ -183,8 +192,7 @@ describe('OAuth 2.1 PKCE + DCR client flow', () => {
           tokenEndpoint: 'https://linearbits.com/token',
         },
         configDir: tmpDir,
-        fetchImpl: async () =>
-          Response.json({ access_token: 'a1', expires_in: -50 }),
+        fetchImpl: async () => Response.json({ access_token: 'a1', expires_in: -50 }),
       });
       assert.ok(refreshed.expiresAt > Date.now() + 3_000_000);
 
@@ -761,10 +769,7 @@ describe('logout and revocation', () => {
       () =>
         discoverOAuthMetadata(
           mcpUrl,
-          makeFetch(
-            { resource: mcpUrl, authorization_servers: ['http://evil.example.com'] },
-            {},
-          ),
+          makeFetch({ resource: mcpUrl, authorization_servers: ['http://evil.example.com'] }, {}),
         ),
       /insecure scheme http:/,
     );

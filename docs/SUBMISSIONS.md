@@ -4,7 +4,7 @@ This document covers releases and the public registries, directories and marketp
 
 ## Release a version
 
-1. Set the new version in `package.json`, `src/constants.js`, `server.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `gemini-extension.json`, `mcpb/manifest.json` and `plugins/antigravity/plugin.json`. `npm run validate` fails while any of them differ.
+1. Set the new version in `package.json`, `server.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `gemini-extension.json`, `mcpb/manifest.json` and `plugins/antigravity/plugin.json` (`src/constants.js` reads `package.json` automatically). `npm run validate` fails while any of them differ.
 2. Run `npm run check` and merge the change to `main`.
 3. Push a tag named `v<version>`. [`publish.yml`](../.github/workflows/publish.yml) checks that the tag matches `package.json`, repeats the checks and attaches `linearbits.mcpb` to the GitHub release.
 4. The same workflow publishes to npm when the repository has an `NPM_TOKEN` secret. Without it, the run logs a warning and skips npm. Confirm the result with `npm view @linearbits/mcp version`.

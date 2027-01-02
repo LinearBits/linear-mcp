@@ -238,9 +238,7 @@ function checkFileSizes(productionFiles) {
     const hasRatchet = Object.hasOwn(FILE_SIZE_RATCHET, relPath);
     const limit = hasRatchet ? FILE_SIZE_RATCHET[relPath] : MAX_PRODUCTION_FILE_LINES;
     if (lines > limit) {
-      violations.push(
-        `file size ratchet exceeded: ${relPath} has ${lines} lines (limit ${limit})`,
-      );
+      violations.push(`file size ratchet exceeded: ${relPath} has ${lines} lines (limit ${limit})`);
     }
     if (hasRatchet && lines <= MAX_PRODUCTION_FILE_LINES) {
       violations.push(

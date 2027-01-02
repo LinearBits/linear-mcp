@@ -63,10 +63,11 @@ Removes only the `linearbits` entry from client configuration files, preserving 
 
 Opens the LinearBits approval page and stores the tokens it receives. The page address is also printed, in case no browser opens. You have five minutes to approve.
 
-| Option                | Purpose                                                                                              |
-| --------------------- | ---------------------------------------------------------------------------------------------------- |
-| `--scopes "<scopes>"` | Permissions to request, separated by spaces. Default: `profile:read learn:read workspace:read jobs:read erp:read` |
-| `--config-dir <path>` | Folder that holds `tokens.json`                                                                      |
+| Option                | Purpose                                                                                                                                   |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `--scopes "<scopes>"` | Permissions to request, separated by spaces (or `"all"` / `"read-write"`). Default: `profile:read learn:read workspace:read jobs:read erp:read` |
+| `--all-scopes`        | Request all read and write permissions across Profile, Learn, Workspace, Jobs, and ERP                                                    |
+| `--config-dir <path>` | Folder that holds `tokens.json`                                                                                                           |
 
 A write scope also brings its read scope. The approval page does not tick write permissions for you, so tick the ones you want. The [permission table](../README.md#permissions--tool-catalog) lists what each scope allows.
 
@@ -92,7 +93,7 @@ Options: `--json`, `--token <pat>`, `--config-dir <path>`. The JSON form adds th
 
 ### `deeplinks`
 
-Prints one-click install links for Cursor, VS Code and VS Code Insiders. With `--url`, the links point at that endpoint.
+Prints setup and one-click install links for ChatGPT Plugins, Claude.ai, Claude Desktop (`.mcpb`), Cursor, VS Code and VS Code Insiders. With `--url`, the links point at that endpoint.
 
 ## Doctor checks
 
@@ -103,21 +104,25 @@ Prints one-click install links for Cursor, VS Code and VS Code Insiders. With `-
 | OpenID Discovery Alias          | Metadata also loads at the OpenID address                                                          | As above                                                                                             |
 | MCP Server Card                 | The card loads and names no tool, resource or prompt twice                                         | Report it if the message reports duplicate entries                                                   |
 | Unauthenticated OAuth Challenge | A request without a token gets HTTP 401 and a pointer to the metadata                              | The URL is not a LinearBits MCP endpoint, or a proxy removes the `WWW-Authenticate` header           |
-| CORS Preflight                  | `OPTIONS` preflight allows `https://claude.ai` (or `*`) and the `Authorization` header             | Check proxy or server CORS headers on `/api/mcp`                                                     |
+| CORS Preflight                  | `OPTIONS` preflight allows `https://chatgpt.com` and `https://claude.ai` (or `*`) and `Authorization` | Check proxy or server CORS headers on `/api/mcp`                                                  |
+| ChatGPT & LLM Plugin Readiness  | OAuth advertises PKCE S256 + DCR/CIMD, `search`/`fetch` are read-only, and tools declare `readOnlyHint` | Verify OAuth metadata and MCP tool annotations on the server                                    |
 | Local Credentials               | Shown as `○` when you are not signed in, and as `✗` when refreshing the stored sign-in fails       | Run `login`. For `temporarily unavailable`, wait and try again                                       |
 | Authenticated initialize        | The server accepts your token and names itself                                                     | HTTP 401 means the token is wrong, expired or revoked                                                |
 | Authenticated tools/list        | At least one tool is returned across all pages, none twice                                         | Approve at least one scope for a product your account can use                                        |
+| Authenticated resources/list    | Server advertises `resources` capability and returns a valid resource list                         | Check resource handlers and granted scopes                                                           |
+| Authenticated prompts/list      | Server advertises `prompts` capability and returns a valid prompt list                             | Check prompt handlers and granted scopes                                                             |
 | Authenticated MCP Handshake     | Appears only when the live calls could not be made                                                 | Read the message. It is usually a timeout or a network error                                         |
 
 ## Client configuration files
 
 `install` writes to these files. `<config>` is `$XDG_CONFIG_HOME`, or `~/.config` when that is not set.
 
-| Client           | macOS                                                             | Windows                                       | Linux                                        |
-| ---------------- | ----------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------- |
-| `claude-desktop` | `~/Library/Application Support/Claude/claude_desktop_config.json` | `%APPDATA%\Claude\claude_desktop_config.json` | `<config>/Claude/claude_desktop_config.json` |
-| `vscode`         | `~/Library/Application Support/Code/User/mcp.json`                | `%APPDATA%\Code\User\mcp.json`                | `<config>/Code/User/mcp.json`                |
-| `zed`            | `<config>/zed/settings.json`                                      | `%APPDATA%\Zed\settings.json`                 | `<config>/zed/settings.json`                 |
+| Client            | macOS                                                                      | Windows                                                | Linux                                                 |
+| ----------------- | -------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------- |
+| `claude-desktop`  | `~/Library/Application Support/Claude/claude_desktop_config.json`          | `%APPDATA%\Claude\claude_desktop_config.json`          | `<config>/Claude/claude_desktop_config.json`          |
+| `vscode`          | `~/Library/Application Support/Code/User/mcp.json`                         | `%APPDATA%\Code\User\mcp.json`                         | `<config>/Code/User/mcp.json`                         |
+| `vscode-insiders` | `~/Library/Application Support/Code - Insiders/User/mcp.json`              | `%APPDATA%\Code - Insiders\User\mcp.json`              | `<config>/Code - Insiders/User/mcp.json`              |
+| `zed`             | `<config>/zed/settings.json`                                               | `%APPDATA%\Zed\settings.json`                          | `<config>/zed/settings.json`                          |
 
 These use the same path under your home folder on every system:
 
