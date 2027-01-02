@@ -869,6 +869,28 @@ describe('settings from the environment', () => {
 });
 
 describe('stdio framing', () => {
+  it('bounds a single input burst, keeps dispatch concurrent and drains before closing', async () => {
+    const { bridge } = bridgeReturning(() => Response.json({}));
+    const input = new PassThrough();
+    const completed = new Set();
+    let active = 0;
+    let peak = 0;
+    let closedAt;
+    bridge.sendRequest = async (line) => {
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setImmediate(resolve));
+      completed.add(JSON.parse(line).id);
+      active--;
+    };
+    bridge.close = async () => { closedAt = completed.size; };
+    const done = bridge.start(input);
+    input.end(Array.from({ length: 1024 }, (_, id) => JSON.stringify({ id })).join('\n'));
+    await done;
+    assert.equal(peak, 32);
+    assert.equal(closedAt, 1024);
+    assert.equal(active, 0);
+  });
+
   it('rejects malformed input without stopping the bridge', async () => {
     const { bridge, lines } = bridgeReturning(() =>
       Response.json({ jsonrpc: '2.0', id: 7, result: {} }),
